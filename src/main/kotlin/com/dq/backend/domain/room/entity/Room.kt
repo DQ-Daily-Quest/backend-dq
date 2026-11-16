@@ -7,6 +7,7 @@ import jakarta.persistence.GeneratedValue
 import jakarta.persistence.GenerationType
 import jakarta.persistence.Id
 import jakarta.persistence.Table
+import java.time.Instant
 
 /** rooms 테이블 (api.md 4장). 멤버십은 RoomMember 가 따로 가진다. */
 @Entity
@@ -38,6 +39,16 @@ class Room(
 
     @Column(name = "thumbnail_url", length = 512)
     var thumbnailUrl: String? = null
+
+    // 공용 방 꾸미기 (api.md 8장)
+    @Column(name = "background_item_id")
+    var backgroundItemId: Long? = null
+
+    @Column(name = "decor_updated_at")
+    var decorUpdatedAt: Instant? = null
+
+    @Column(name = "decor_updated_by")
+    var decorUpdatedBy: Long? = null
 
     fun isOwner(userId: Long) = ownerId == userId
 }
