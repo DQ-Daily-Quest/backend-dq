@@ -1,6 +1,6 @@
 # Daily Quest API 명세서
 
-> 버전: v0.2 · 작성일: 2026-11-05 · 최종 수정: 2026-11-08 · 담당: 백엔드(임정원)
+> 버전: v0.3 · 작성일: 2026-11-05 · 최종 수정: 2026-11-16 · 담당: 백엔드(임정원)
 >
 > 기획 원본은 Manyfast 프로젝트 "Daily Quest (DQ)"의 기능명세서입니다. 이 문서는 그 결정을 API 계약으로 옮긴 것이며, 기획에서 아직 **미결정**인 수치는 12장에 모아 두고 본문에는 권장 기본값을 적었습니다 (표시: †).
 >
@@ -218,10 +218,14 @@ Authorization: Bearer {accessToken}
   "coins": 350,
   "avatar": {
     "hair": 12,
+    "eyes": 31,
+    "skin": 40,
     "top": 5,
     "bottom": 3,
-    "accessory": null
+    "shoes": 8,
+    "hat": null
   },
+  "streak": { "current": 3, "longest": 5 },
   "stats": {
     "roomCount": 2,
     "completedMissionCount": 17
@@ -230,7 +234,8 @@ Authorization: Bearer {accessToken}
 }
 ```
 
-`avatar`의 각 값은 보유한 아이템(`items.id`)의 ID입니다. 착용 안 함은 `null`.
+`avatar`의 슬롯은 7개(`hair`, `eyes`, `skin`, `top`, `bottom`, `shoes`, `hat`)이며 각 값은 보유한 아이템(`items.id`)의 ID입니다. 착용 안 함은 `null`. 가입 시 기본 아이템(`isDefault`)이 자동 지급되어 착용됩니다.
+`streak`: 연속 달성 일수. 하루에 APPROVED 인증이 1건 이상 있으면 그날이 달성으로 집계됩니다 (7장 보상 규칙 참고).
 
 ### 3.2 내 정보 수정 `PATCH /users/me` 🔒
 
@@ -239,9 +244,11 @@ Authorization: Bearer {accessToken}
 ```json
 {
   "nickname": "정원이",
-  "avatar": { "hair": 12, "top": 7, "bottom": 3, "accessory": 21 }
+  "avatar": { "hair": 12, "top": 7, "shoes": 9, "hat": 21 }
 }
 ```
+
+`avatar`는 보내는 슬롯만 바꿉니다. 슬롯을 `null`로 보내면 해제합니다.
 
 에러: `DUPLICATE_NICKNAME` (409), `ITEM_NOT_OWNED` (403, 보유하지 않은 아이템 착용 시)
 
@@ -447,7 +454,7 @@ Authorization: Bearer {accessToken}
     "userId": 1,
     "nickname": "정원",
     "role": "OWNER",
-    "avatar": { "hair": 12, "top": 5, "bottom": 3, "accessory": null },
+    "avatar": { "hair": 12, "eyes": 31, "skin": 40, "top": 5, "bottom": 3, "shoes": 8, "hat": null },
     "todayMissionDone": true,
     "joinedAt": "2026-11-05T09:30:00Z"
   }
@@ -486,8 +493,8 @@ Authorization: Bearer {accessToken}
 
 | type | 생성 주체 | 보상 | 설명 |
 |---|---|---|---|
-| `APP` | 서버 (매일 자동) | 아바타/가구 아이템 | 룸마다 하루 1개, 미션 풀(`mission_templates`)에서 랜덤 선정 |
-| `MEMBER` | 룸 멤버 | 코인 | 멤버가 직접 만드는 미션, 마감일 지정 가능 |
+| `APP` | 서버 (매일 자동) | 코인 (템플릿별 금액, 기본 50 †) | 룸마다 하루 1개, 미션 풀(`mission_templates`)에서 랜덤 선정. 승인은 룸 멤버 투표 |
+| `MEMBER` | 룸 멤버 | 코인 (생성자가 설정) | 멤버가 친구에게 보내는 미션. 특정 멤버를 대상으로 지정하거나 룸 전체 대상. **승인·거절은 생성자만** |
 
 **APP 미션 생성 규칙 (서버 핵심 로직)**
 
@@ -516,8 +523,9 @@ Authorization: Bearer {accessToken}
       "missionId": 10,
       "type": "APP",
       "content": "오늘의 하늘 사진 찍기 ☁️",
-      "reward": { "type": "ITEM", "item": { "itemId": 21, "name": "구름 모빌", "imageUrl": "/assets/items/21.png" } },
+      "reward": { "type": "COIN", "amount": 50 },
       "createdBy": null,
+      "assignee": null,
       "date": "2026-11-05",
       "dueAt": "2026-11-05T14:59:59Z",
       "myProof": { "proofId": 55, "status": "APPROVED" },
@@ -530,6 +538,7 @@ Authorization: Bearer {accessToken}
       "content": "10분 이상 산책하기",
       "reward": { "type": "COIN", "amount": 100 },
       "createdBy": { "userId": 2, "nickname": "진영" },
+      "assignee": { "userId": 1, "nickname": "정원" },
       "date": null,
       "dueAt": "2026-11-07T14:59:59Z",
       "myProof": null,
@@ -542,6 +551,8 @@ Authorization: Bearer {accessToken}
 ```
 
 `myProof`: 요청자가 제출한 인증이 있으면 상태 요약, 없으면 `null`.
+`assignee`: MEMBER 미션의 대상 멤버 `{ "userId", "nickname" }`. 룸 전체 대상이면 `null`. APP 미션은 항상 `null`. (v0.3 추가 필드, 5.1 예시의 MEMBER 항목에 포함)
+`reward`: v0.3부터 두 type 모두 `{ "type": "COIN", "amount": n }`입니다.
 
 ### 5.2 오늘의 APP 미션 `GET /rooms/{roomId}/missions/today` 🔒
 
@@ -553,7 +564,8 @@ Authorization: Bearer {accessToken}
 {
   "content": "10분 이상 산책하기",
   "rewardCoins": 100,
-  "dueAt": "2026-11-07T14:59:59Z"
+  "dueAt": "2026-11-07T14:59:59Z",
+  "assigneeUserId": 2
 }
 ```
 
@@ -562,8 +574,16 @@ Authorization: Bearer {accessToken}
 | content | string | O | 2~100자 † |
 | rewardCoins | int | O | 10~500, 10단위 † |
 | dueAt | datetime | | 미래 시각, 기본 생성 후 7일 † |
+| assigneeUserId | long | | 대상 멤버. 생략하면 룸 전체 대상. 본인 지정 불가, 룸 멤버여야 함 |
+
+규칙
+- 생성자는 자기 미션에 인증을 올릴 수 없습니다 (`CREATOR_CANNOT_SUBMIT`, 403).
+- 대상이 지정된 미션은 그 멤버만 인증할 수 있습니다 (`NOT_MISSION_ASSIGNEE`, 403). 대상이 없으면 생성자를 제외한 모든 멤버가 인증할 수 있습니다 †.
+- 승인·거절은 생성자만 합니다 (6장).
 
 응답 `201`: 5.1의 단일 미션 객체
+
+에러 추가: `NOT_A_MEMBER` (404, 대상이 룸 멤버가 아님), `VALIDATION_ERROR` (400, 본인을 대상으로 지정)
 
 에러: `FORBIDDEN` (403, 멤버 아님), `VALIDATION_ERROR` (400)
 
@@ -605,12 +625,12 @@ Authorization: Bearer {accessToken}
 
 **승인 규칙 (서버 핵심 로직)**
 
-- 제출자 본인을 제외한 룸 멤버가 승인/거절 투표를 합니다.
-- **승인 수가 `ceil((멤버 수 - 1) / 2)` 이상**이면 `APPROVED`로 확정하고 즉시 보상을 지급합니다 †. 멤버가 혼자인 룸은 제출 즉시 자동 승인됩니다 †.
-- 거절 수가 같은 기준에 도달하면 `REJECTED`로 확정합니다. 거절된 미션은 다시 제출할 수 있습니다.
+- **MEMBER 미션**: 승인·거절은 **미션 생성자만** 합니다. 생성자의 한 표로 즉시 확정됩니다 (`required` = 1). 생성자가 아닌 멤버가 투표하면 `NOT_MISSION_APPROVER` (403).
+- **APP 미션**: 제출자 본인을 제외한 룸 멤버가 투표합니다. **승인 수가 `ceil((멤버 수 - 1) / 2)` 이상**이면 `APPROVED`로 확정합니다 †. 멤버가 혼자인 룸은 제출 즉시 자동 승인됩니다 †.
+- 확정되면 즉시 보상을 지급합니다. 거절 수가 같은 기준에 도달하면 `REJECTED`로 확정합니다. 거절된 미션은 다시 제출할 수 있습니다.
 - 확정 전까지는 `PENDING`이며, 미션 마감 후 24시간이 지나도 미확정이면 `EXPIRED`로 처리합니다 †.
 - 보상 지급은 인증 확정과 **같은 트랜잭션**에서 처리하며, 한 인증당 1회만 지급됩니다. 동시 투표로 두 요청이 같은 시점에 확정 조건을 만족해도 행 잠금(`SELECT … FOR UPDATE`)으로 한 번만 확정·지급합니다.
-- 핵심 범위(MVP)는 사진·텍스트 인증입니다. 영상 인증과 이모지 리액션은 후순위이며 같은 엔드포인트를 씁니다.
+- 핵심 범위(MVP)는 사진·텍스트 인증입니다. 5초 영상 인증과 이모지 리액션은 P1이며 같은 엔드포인트를 씁니다.
 
 | 메서드 | 경로 | 설명 | 인증 |
 |---|---|---|---|
@@ -631,7 +651,7 @@ Authorization: Bearer {accessToken}
 
 | 필드 | 설명 |
 |---|---|
-| file | 이미지(jpg, png, webp, 최대 10MB †) 또는 영상(mp4, 최대 50MB, 30초 — 후순위) |
+| file | 이미지(jpg, png, webp, 최대 10MB †) 또는 영상(mp4, **최대 5초**, 최대 10MB †) |
 | purpose | `PROOF` \| `ROOM_THUMBNAIL` |
 
 응답 `201`
@@ -645,6 +665,8 @@ Authorization: Bearer {accessToken}
   "height": 1920
 }
 ```
+
+영상 길이(5초)는 클라이언트가 촬영·트리밍 단계에서 보장하고, 서버는 형식과 용량만 검사합니다 †.
 
 에러: `FILE_TOO_LARGE` (400), `UNSUPPORTED_MEDIA_TYPE` (400), `FILE_EMPTY` (400)
 
@@ -718,11 +740,11 @@ Authorization: Bearer {accessToken}
   "proofId": 55,
   "status": "APPROVED",
   "approval": { "approved": 2, "rejected": 0, "required": 1, "myVote": "APPROVE" },
-  "rewardGranted": { "type": "ITEM", "item": { "itemId": 21, "name": "구름 모빌" } }
+  "rewardGranted": { "type": "COIN", "amount": 100, "streakBonus": 0 }
 }
 ```
 
-`rewardGranted`: 이 투표로 인증이 확정되어 보상이 지급된 경우에만 포함.
+`rewardGranted`: 이 투표로 인증이 확정되어 보상이 지급된 경우에만 포함. `streakBonus`는 이 승인으로 연속 달성 보너스가 함께 지급됐을 때 그 금액(없으면 0).
 
 에러: `CANNOT_VOTE_OWN_PROOF` (403), `PROOF_ALREADY_FINALIZED` (409)
 
@@ -778,10 +800,16 @@ Authorization: Bearer {accessToken}
 
 | 미션 type | 보상 | 지급 시점 |
 |---|---|---|
-| APP | 미션에 연결된 아이템 1개 (이미 보유 시 아이템 가격의 50% 코인으로 대체) | 인증 APPROVED 확정 시 |
+| APP | 템플릿에 설정된 코인 (기본 50 †) | 인증 APPROVED 확정 시 |
 | MEMBER | 미션에 설정된 코인 | 인증 APPROVED 확정 시 |
+| 연속 달성 보너스 | 연속 달성 일수가 7의 배수에 도달할 때마다 +100 코인 † | 그날 첫 APPROVED 확정 시 |
 
-모든 코인 변동은 `coin_transactions`에 기록합니다 (지급, 구매, 대체 지급).
+**연속 달성(streak) 규칙** †
+- KST 기준 하루에 APPROVED 인증이 1건 이상이면 그날은 달성입니다 (APP·MEMBER 구분 없음).
+- 어제가 달성이면 `current + 1`, 아니면 `1`로 리셋됩니다. `longest`는 최대값을 유지합니다.
+- 하루에 여러 건 승인돼도 streak는 1만 오르고 보너스도 1회만 지급됩니다.
+
+아이템은 미션 보상이 아니라 **상점에서 코인으로 구매**합니다. 모든 코인 변동은 `coin_transactions`에 기록합니다 (`MISSION_REWARD`, `STREAK_BONUS`, `PURCHASE`).
 
 | 메서드 | 경로 | 설명 | 인증 |
 |---|---|---|---|
@@ -793,27 +821,33 @@ Authorization: Bearer {accessToken}
 
 ### 7.1 상점 목록 `GET /shop/items` 🔒
 
-쿼리: `type` = `AVATAR` | `FURNITURE`, `category` (예: `hair`, `top`, `bottom`, `accessory`, `chair`, `plant`, `wall`), 페이지네이션
+쿼리: `type` = `AVATAR` | `FURNITURE`, `category`, 페이지네이션. 기본 정렬 `price,asc`.
+
+| type | category |
+|---|---|
+| `AVATAR` | `HAIR`, `EYES`, `SKIN`, `TOP`, `BOTTOM`, `SHOES`, `HAT` (아바타 슬롯과 1:1) |
+| `FURNITURE` | `DESK`, `CHAIR`, `BED`, `STORAGE`, `DECO`, `WALL`, `FLOOR` |
 
 ```json
 {
   "content": [
     {
       "itemId": 21,
-      "name": "구름 모빌",
-      "type": "FURNITURE",
-      "category": "ceiling",
+      "name": "후드 티",
+      "type": "AVATAR",
+      "category": "TOP",
       "price": 200,
-      "imageUrl": "/assets/items/21.png",
-      "owned": false,
-      "obtainableBy": "SHOP"
+      "imageUrl": "/files/items/top_hoodie_01.png",
+      "modelUrl": "/files/items/top_hoodie_01.glb",
+      "isDefault": false,
+      "owned": false
     }
   ],
   "page": 0, "size": 20, "totalElements": 1, "totalPages": 1
 }
 ```
 
-`obtainableBy`: `SHOP`(구매 가능) | `MISSION_ONLY`(APP 미션 보상 전용) | `BOTH`
+`imageUrl`: 2D 썸네일(목록·마이페이지용). `modelUrl`: 3D GLB 파일, 없으면 `null`(2D만 지원하는 아이템). `isDefault`: 가입 시 자동 지급되는 기본 아이템(가격 0, 상점에서는 보유 상태로 표시).
 
 ### 7.2 구매 `POST /shop/items/{itemId}/purchase` 🔒
 
@@ -823,11 +857,13 @@ Authorization: Bearer {accessToken}
 { "itemId": 21, "remainingCoins": 150 }
 ```
 
-에러: `INSUFFICIENT_COINS` (409), `ITEM_ALREADY_OWNED` (409), `ITEM_NOT_PURCHASABLE` (409)
+에러: `INSUFFICIENT_COINS` (409), `ITEM_ALREADY_OWNED` (409)
+
+중복 방지: 구매는 사용자 행 잠금 안에서 잔액 확인 → 차감 → `user_items` 생성 → `coin_transactions` 기록을 한 트랜잭션으로 처리하고, `user_items (user_id, item_id)` 유니크로 같은 아이템 이중 지급을 막습니다. 같은 요청이 연달아 와도 두 번째는 `ITEM_ALREADY_OWNED`를 받습니다.
 
 ### 7.3 내 아이템 `GET /users/me/items` 🔒
 
-쿼리: `type`. 응답: 7.1의 아이템 객체 배열 + `acquiredAt`, `acquiredBy`(`SHOP` | `MISSION`)
+쿼리: `type`, `category`. 응답: 7.1의 아이템 객체 배열 + `acquiredAt`, `acquiredBy`(`SHOP` | `DEFAULT`), `equipped`(아바타 아이템이 현재 착용 중인지)
 
 ### 7.4 코인 내역 `GET /users/me/coins/transactions` 🔒
 
@@ -845,7 +881,7 @@ Authorization: Bearer {accessToken}
 
 ## 8. 데코 (Decor)
 
-룸 안에 가구를 배치합니다. 배치 좌표는 클라이언트 캔버스 기준 **0.0~1.0 비율**로 저장해 화면 크기에 독립적으로 만듭니다.
+룸 안에 가구를 배치합니다. 배치 좌표는 클라이언트 캔버스(또는 방 바닥 평면) 기준 **0.0~1.0 비율**로 저장해 화면 크기와 2D/3D 렌더링 방식에 독립적으로 만듭니다.
 
 | 메서드 | 경로 | 설명 | 인증 |
 |---|---|---|---|
@@ -867,7 +903,7 @@ Authorization: Bearer {accessToken}
       "x": 0.42,
       "y": 0.18,
       "z": 2,
-      "flipped": false
+      "rotation": 90
     }
   ],
   "updatedAt": "2026-11-05T11:00:00Z",
@@ -883,10 +919,12 @@ Authorization: Bearer {accessToken}
 {
   "backgroundItemId": 3,
   "placements": [
-    { "itemId": 21, "x": 0.42, "y": 0.18, "z": 2, "flipped": false }
+    { "itemId": 21, "x": 0.42, "y": 0.18, "z": 2, "rotation": 90 }
   ]
 }
 ```
+
+`rotation`: 0~359 정수(도), 기본 0. 2D에서는 90도 단위로, 3D에서는 자유 각도로 써도 됩니다. `z`는 겹침 순서(2D) 또는 높이 단계(3D)로 클라이언트가 해석합니다.
 
 규칙: `itemId`는 **룸 멤버 중 누군가가 보유한** 가구여야 합니다 (`ITEM_NOT_OWNED_IN_ROOM`, 403). 같은 아이템을 여러 개 배치하려면 보유 수량만큼만 가능합니다. 응답 `200`: 8.1 형식.
 
@@ -926,20 +964,20 @@ users ──< room_members >── rooms ──< missions ──< proofs ──<
 
 | 테이블 | 주요 컬럼 | 비고 |
 |---|---|---|
-| users | id, email(uq), password_hash, nickname(uq), coins, avatar_hair/top/bottom/accessory, fcm_token, deleted_at, created_at | 탈퇴 시 익명화 보존 |
+| users | id, email(uq), password_hash, nickname(uq), coins, avatar_hair/eyes/skin/top/bottom/shoes/hat, streak_current, streak_longest, last_streak_date, fcm_token, deleted_at, created_at | 탈퇴 시 익명화 보존 |
 | refresh_tokens | id, user_id, token_hash, expires_at | 로그아웃 시 삭제 |
 | rooms | id, name, description, is_public, invite_code(uq), owner_id, max_members, thumbnail_url, created_at | |
 | room_members | room_id, user_id, role(OWNER/MEMBER), joined_at | PK (room_id, user_id) |
-| mission_templates | id, content, reward_item_id, active | APP 미션 풀, 시드 데이터 |
-| missions | id, room_id, type(APP/MEMBER), template_id, content, reward_type(ITEM/COIN), reward_item_id, reward_coins, created_by, date, due_at, created_at | uq (room_id, date) where type=APP |
+| mission_templates | id, content, reward_coins, active | APP 미션 풀, 시드 데이터 |
+| missions | id, room_id, type(APP/MEMBER), template_id, content, reward_type(COIN), reward_coins, created_by, assignee_id, date, due_at, created_at | uq (room_id, date) where type=APP |
 | proofs | id, mission_id, user_id, media_url, thumbnail_url, media_type, text, status(PENDING/APPROVED/REJECTED/EXPIRED), finalized_at, created_at | uq (mission_id, user_id) where status in (PENDING, APPROVED) |
 | proof_votes | proof_id, voter_id, vote(APPROVE/REJECT), created_at | PK (proof_id, voter_id) |
 | proof_reactions | proof_id, user_id, emoji | PK (proof_id, user_id, emoji) |
 | proof_views | proof_id, user_id, viewed_at | 스토리 읽음 표시 |
-| items | id, name, type(AVATAR/FURNITURE), category, price, image_url, obtainable_by | 시드 데이터 |
-| user_items | id, user_id, item_id, acquired_by(SHOP/MISSION), acquired_at | |
-| coin_transactions | id, user_id, amount, balance_after, reason, ref_id, created_at | |
-| room_decorations | id, room_id, item_id, owner_id, x, y, z, flipped | background는 rooms.background_item_id |
+| items | id, name, type(AVATAR/FURNITURE), category, price, image_url, model_url, is_default, active | 시드 데이터 |
+| user_items | id, user_id, item_id, acquired_by(SHOP/DEFAULT), acquired_at | uq (user_id, item_id) |
+| coin_transactions | id, user_id, amount, balance_after, reason(MISSION_REWARD/STREAK_BONUS/PURCHASE), ref_id, created_at | |
+| room_decorations | id, room_id, item_id, owner_id, x, y, z, rotation | background는 rooms.background_item_id |
 | notifications | id, user_id, type, title, body, ref_type, ref_id, read_at, created_at | 후순위 |
 
 ---
@@ -987,6 +1025,10 @@ users ──< room_members >── rooms ──< missions ──< proofs ──<
 | 19 | 승인 대기 목록에 본인 인증 | 제외 | 포함(투표만 차단) | 6.7 |
 | 20 | 인증 삭제 불가 에러 | 타인 403 / 확정 409 구분 | 403 단일 | 6.8 |
 | 21 | 리액션 이모지 | 5종 화이트리스트 | 제한 없음 | 6.5 |
+| 22 | APP 미션 코인 액수 | 템플릿별, 기본 50 | 일괄 30 / 일괄 100 | 5, 7 |
+| 23 | 연속 달성 보너스 | 7일마다 +100 | 3일마다 +30 / 없음 | 7 |
+| 24 | 영상 5초 검증 위치 | 클라이언트(서버는 용량 10MB) | 서버에서 길이 검사 | 6.1 |
+| 25 | 대상 미지정 멤버 미션의 제출 가능자 | 생성자 제외 전원 | 생성자 포함 전원 | 5.3 |
 
 ---
 
@@ -996,4 +1038,5 @@ users ──< room_members >── rooms ──< missions ──< proofs ──<
 |---|---|---|
 | v0.1 | 2026-11-05 | 초안 작성 |
 | v0.1.1 | 2026-11-08 | 공개 룸 목록 기본 정렬을 인기 점수로 변경, 점수 계산 규칙 추가 (4.1) |
+| v0.3 | 2026-11-16 | 프론트 계획(11/16)과 합의: MEMBER 미션 승인자를 생성자로, 대상 멤버 지정(assigneeUserId), APP 미션 보상을 코인으로 통일, 연속 달성 보너스, 영상 5초·10MB, 아바타 7슬롯(hair/eyes/skin/top/bottom/shoes/hat)과 아이템 카테고리·GLB modelUrl·기본 아이템, 구매 중복 방지, 가구 rotation, 미결정 #22~25 |
 | v0.2 | 2026-11-08 | Manyfast 기능명세와 동기화: 토큰 유효기간 30분/7일, 비밀번호 변경·회원 탈퇴(3.5~3.6), 멤버 내보내기·방장 위임(4.12~4.13), 초대코드 재발급 무효화, 룸 수정 인원 제한, 인증 삭제 상세(6.8), 영상·리액션 후순위 표기, 미결정 사항 12장 신설 |
