@@ -102,13 +102,18 @@ class AuthFlowTest {
         mockMvc.patch("/api/v1/users/me") {
             header("Authorization", "Bearer $access")
             contentType = MediaType.APPLICATION_JSON
-            content = """{"nickname":"새닉네임","avatar":{"hair":12,"top":5}}"""
+            content = """{"nickname":"새닉네임"}"""
         }.andExpect {
             status { isOk() }
             jsonPath("$.nickname") { value("새닉네임") }
-            jsonPath("$.avatar.hair") { value(12) }
             jsonPath("$.avatar.bottom") { value(null) }
         }
+        // 존재하지 않는 아이템 착용 → 404 (보유·카테고리 검증은 ShopFlowTest)
+        mockMvc.patch("/api/v1/users/me") {
+            header("Authorization", "Bearer $access")
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"avatar":{"hair":999999}}"""
+        }.andExpect { status { isNotFound() }; jsonPath("$.code") { value("ITEM_NOT_FOUND") } }
         mockMvc.put("/api/v1/users/me/fcm-token") {
             header("Authorization", "Bearer $access")
             contentType = MediaType.APPLICATION_JSON

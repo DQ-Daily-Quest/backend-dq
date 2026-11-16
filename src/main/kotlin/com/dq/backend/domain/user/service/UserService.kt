@@ -2,6 +2,15 @@ package com.dq.backend.domain.user.service
 
 import com.dq.backend.domain.auth.service.RefreshTokenService
 import com.dq.backend.domain.proof.entity.ProofStatus
+import com.dq.backend.domain.reward.dto.CoinTransactionResponse
+import com.dq.backend.domain.reward.dto.MyItemResponse
+import com.dq.backend.domain.reward.entity.ItemCategory
+import com.dq.backend.domain.reward.entity.ItemType
+import com.dq.backend.domain.reward.repository.CoinTransactionRepository
+import com.dq.backend.domain.reward.repository.ItemRepository
+import com.dq.backend.domain.reward.repository.UserItemRepository
+import com.dq.backend.global.common.PageResponse
+import org.springframework.data.domain.PageRequest
 import com.dq.backend.domain.proof.repository.ProofRepository
 import com.dq.backend.domain.room.repository.RoomMemberRepository
 import com.dq.backend.domain.user.dto.ChangePasswordRequest
@@ -28,6 +37,9 @@ class UserService(
     private val refreshTokenService: RefreshTokenService,
     private val roomMemberRepository: RoomMemberRepository,
     private val proofRepository: ProofRepository,
+    private val itemRepository: ItemRepository,
+    private val userItemRepository: UserItemRepository,
+    private val coinTransactionRepository: CoinTransactionRepository,
 ) {
 
     fun getUser(userId: Long): User =
@@ -52,17 +64,47 @@ class UserService(
             }
             user.nickname = nickname
         }
-        request.avatar?.let { a ->
-            // TODO(feat/reward): 보유하지 않은 아이템이면 ITEM_NOT_OWNED(403)
-            user.avatarOrEmpty.apply {
-                hair = a.hair
-                top = a.top
-                bottom = a.bottom
-                accessory = a.accessory
-            }
-        }
+        request.avatar?.let { changes -> applyAvatar(user, changes) }
         return UserMeResponse.from(user, statsOf(user))
     }
+
+    /** 아바타 슬롯 변경: 슬롯 이름 검증, 보유 여부(ITEM_NOT_OWNED), 카테고리 일치 */
+    private fun applyAvatar(user: User, changes: Map<String, Long?>) {
+        val avatar = user.avatarOrEmpty
+        changes.forEach { (slotName, itemId) ->
+            val slot = runCatching { ItemCategory.valueOf(slotName.uppercase()) }.getOrNull()
+                ?.takeIf { it.type == ItemType.AVATAR }
+                ?: throw BusinessException(ErrorCode.VALIDATION_ERROR, "알 수 없는 아바타 슬롯입니다: $slotName")
+            if (itemId == null) {
+                avatar.set(slot, null)
+            } else {
+                val item = itemRepository.findByIdOrNull(itemId)?.takeIf { it.active } ?: throw NotFoundException(ErrorCode.ITEM_NOT_FOUND)
+                if (item.category != slot) throw BusinessException(ErrorCode.VALIDATION_ERROR, "${item.name}은(는) $slotName 슬롯 아이템이 아닙니다.")
+                if (!userItemRepository.existsByUserIdAndItemId(user.id, itemId)) throw BusinessException(ErrorCode.ITEM_NOT_OWNED)
+                avatar.set(slot, itemId)
+            }
+        }
+    }
+
+    /** 7.3 내 보유 아이템 */
+    fun myItems(userId: Long, type: ItemType?, category: ItemCategory?): List<MyItemResponse> {
+        val user = getUser(userId)
+        val owned = userItemRepository.findAllByUserIdOrderByAcquiredAtDesc(userId)
+        val items = itemRepository.findAllById(owned.map { it.itemId }).associateBy { it.id }
+        val equipped = user.avatarOrEmpty.equippedIds()
+        return owned.mapNotNull { ui ->
+            val item = items[ui.itemId] ?: return@mapNotNull null
+            if (type != null && item.type != type) return@mapNotNull null
+            if (category != null && item.category != category) return@mapNotNull null
+            MyItemResponse.from(item, ui, equipped = item.id in equipped)
+        }
+    }
+
+    /** 7.4 코인 내역 */
+    fun coinTransactions(userId: Long, page: Int, size: Int): PageResponse<CoinTransactionResponse> =
+        PageResponse.from(
+            coinTransactionRepository.findAllByUserIdOrderByCreatedAtDesc(userId, PageRequest.of(page.coerceAtLeast(0), size.coerceIn(1, 100))),
+        ) { CoinTransactionResponse.from(it) }
 
     /** 비밀번호 변경 (api.md 3.5). 성공 시 모든 기기의 Refresh Token을 폐기한다. */
     @Transactional

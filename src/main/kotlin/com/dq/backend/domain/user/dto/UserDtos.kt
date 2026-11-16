@@ -8,14 +8,20 @@ import java.time.Instant
 
 data class AvatarDto(
     val hair: Long? = null,
+    val eyes: Long? = null,
+    val skin: Long? = null,
     val top: Long? = null,
     val bottom: Long? = null,
-    val accessory: Long? = null,
+    val shoes: Long? = null,
+    val hat: Long? = null,
 ) {
     companion object {
-        fun from(a: Avatar?) = if (a == null) AvatarDto() else AvatarDto(a.hair, a.top, a.bottom, a.accessory)
+        fun from(a: Avatar?) = if (a == null) AvatarDto() else AvatarDto(a.hair, a.eyes, a.skin, a.top, a.bottom, a.shoes, a.hat)
     }
 }
+
+/** 연속 달성 (api.md 3.1) */
+data class StreakDto(val current: Int, val longest: Int)
 
 /** 활동 통계. roomCount / completedMissionCount 는 feat/room, feat/proof 에서 실제 집계로 교체한다. */
 data class UserStats(
@@ -30,6 +36,7 @@ data class UserMeResponse(
     val nickname: String,
     val coins: Int,
     val avatar: AvatarDto,
+    val streak: StreakDto,
     val stats: UserStats,
     val createdAt: Instant,
 ) {
@@ -40,6 +47,7 @@ data class UserMeResponse(
             nickname = user.nickname,
             coins = user.coins,
             avatar = AvatarDto.from(user.avatar),
+            streak = StreakDto(user.streakCurrent, user.streakLongest),
             stats = stats,
             createdAt = user.createdAt,
         )
@@ -63,11 +71,14 @@ data class UserPublicResponse(
     }
 }
 
-/** PATCH /users/me (api.md 3.2) — 보내는 필드만 수정 */
+/**
+ * PATCH /users/me (api.md 3.2) — 보내는 필드만 수정.
+ * avatar 는 슬롯 이름(hair, eyes, skin, top, bottom, shoes, hat) → 아이템 ID 맵. 보낸 슬롯만 바꾸고 null 이면 해제.
+ */
 data class UpdateMeRequest(
     @field:Size(min = 2, max = 12, message = "닉네임은 2~12자여야 합니다.")
     val nickname: String? = null,
-    val avatar: AvatarDto? = null,
+    val avatar: Map<String, Long?>? = null,
 )
 
 /** PUT /users/me/fcm-token (api.md 3.4) */

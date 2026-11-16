@@ -5,7 +5,13 @@ import com.dq.backend.domain.user.dto.FcmTokenRequest
 import com.dq.backend.domain.user.dto.UpdateMeRequest
 import com.dq.backend.domain.user.dto.UserMeResponse
 import com.dq.backend.domain.user.dto.UserPublicResponse
+import com.dq.backend.domain.reward.dto.CoinTransactionResponse
+import com.dq.backend.domain.reward.dto.MyItemResponse
+import com.dq.backend.domain.reward.entity.ItemCategory
+import com.dq.backend.domain.reward.entity.ItemType
 import com.dq.backend.domain.user.service.UserService
+import com.dq.backend.global.common.PageResponse
+import org.springframework.web.bind.annotation.RequestParam
 import com.dq.backend.global.security.CurrentUser
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.tags.Tag
@@ -33,6 +39,22 @@ class UserController(private val userService: UserService) {
     @PatchMapping("/me")
     fun updateMe(@CurrentUser userId: Long, @Valid @RequestBody request: UpdateMeRequest): UserMeResponse =
         userService.updateMe(userId, request)
+
+    @Operation(summary = "내 보유 아이템 (type, category 필터)")
+    @GetMapping("/me/items")
+    fun myItems(
+        @CurrentUser userId: Long,
+        @RequestParam(required = false) type: ItemType?,
+        @RequestParam(required = false) category: ItemCategory?,
+    ): List<MyItemResponse> = userService.myItems(userId, type, category)
+
+    @Operation(summary = "코인 내역 (최신순)")
+    @GetMapping("/me/coins/transactions")
+    fun coinTransactions(
+        @CurrentUser userId: Long,
+        @RequestParam(defaultValue = "0") page: Int,
+        @RequestParam(defaultValue = "20") size: Int,
+    ): PageResponse<CoinTransactionResponse> = userService.coinTransactions(userId, page, size)
 
     @Operation(summary = "다른 사용자 공개 프로필")
     @GetMapping("/{userId}")
