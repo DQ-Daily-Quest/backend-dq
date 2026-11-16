@@ -38,7 +38,7 @@ class ShopFlowTest {
     @BeforeTest
     fun seed() {
         if (templateRepository.count() == 0L) templateRepository.save(MissionTemplate(content = "하늘 사진 찍기"))
-        if (itemRepository.count() == 0L) {
+        if (itemRepository.findAll().none { it.name == "기본 머리" }) { // 다른 테스트 클래스가 먼저 아이템을 넣었을 수 있음
             itemRepository.saveAll(
                 listOf(
                     Item("기본 머리", ItemType.AVATAR, ItemCategory.HAIR, 0, isDefault = true),
@@ -96,10 +96,12 @@ class ShopFlowTest {
         assertEquals(prices.sorted(), prices)
         assertEquals(true, all.first { it.get("name").asString() == "기본 머리" }.get("owned").asBoolean())
         assertEquals(false, all.first { it.get("name").asString() == "호박 모자" }.get("owned").asBoolean())
-        mockMvc.get("/api/v1/shop/items") { header("Authorization", "Bearer $t"); param("type", "FURNITURE") }
-            .andExpect { jsonPath("$.totalElements") { value(1) }; jsonPath("$.content[0].category") { value("DESK") } }
-        mockMvc.get("/api/v1/shop/items") { header("Authorization", "Bearer $t"); param("category", "HAT") }
-            .andExpect { jsonPath("$.totalElements") { value(1) } }
+        val furniture = parse(mockMvc.get("/api/v1/shop/items") { header("Authorization", "Bearer $t"); param("type", "FURNITURE") }.andReturn().response.contentAsString).get("content")
+        assertTrue(furniture.size() >= 1)
+        furniture.forEach { assertEquals("FURNITURE", it.get("type").asString()) }
+        val hats = parse(mockMvc.get("/api/v1/shop/items") { header("Authorization", "Bearer $t"); param("category", "HAT") }.andReturn().response.contentAsString).get("content")
+        assertTrue(hats.size() >= 1)
+        hats.forEach { assertEquals("HAT", it.get("category").asString()) }
         mockMvc.get("/api/v1/shop/items/${itemId("후드 티")}") { header("Authorization", "Bearer $t") }
             .andExpect { status { isOk() }; jsonPath("$.name") { value("후드 티") }; jsonPath("$.owned") { value(false) } }
     }

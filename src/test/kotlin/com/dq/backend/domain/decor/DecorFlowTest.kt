@@ -1,0 +1,137 @@
+package com.dq.backend.domain.decor
+
+import com.dq.backend.domain.mission.entity.MissionTemplate
+import com.dq.backend.domain.mission.repository.MissionTemplateRepository
+import com.dq.backend.domain.reward.entity.Item
+import com.dq.backend.domain.reward.entity.ItemCategory
+import com.dq.backend.domain.reward.entity.ItemType
+import com.dq.backend.domain.reward.repository.ItemRepository
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
+import org.springframework.http.MediaType
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.get
+import org.springframework.test.web.servlet.post
+import org.springframework.test.web.servlet.put
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+@SpringBootTest
+@AutoConfigureMockMvc
+class DecorFlowTest {
+
+    @Autowired lateinit var mockMvc: MockMvc
+    @Autowired lateinit var objectMapper: ObjectMapper
+    @Autowired lateinit var templateRepository: MissionTemplateRepository
+    @Autowired lateinit var itemRepository: ItemRepository
+
+    companion object { private val seq = AtomicInteger() }
+
+    @BeforeTest
+    fun seed() {
+        if (templateRepository.count() == 0L) templateRepository.save(MissionTemplate(content = "하늘 사진 찍기"))
+        if (itemRepository.findAll().none { it.name == "작은 의자" }) {
+            itemRepository.saveAll(
+                listOf(
+                    Item("작은 의자", ItemType.FURNITURE, ItemCategory.CHAIR, 10),
+                    Item("작은 벽지", ItemType.FURNITURE, ItemCategory.WALL, 10),
+                    Item("비싼 침대", ItemType.FURNITURE, ItemCategory.BED, 9999),
+                    Item("데코용 모자", ItemType.AVATAR, ItemCategory.HAT, 10),
+                ),
+            )
+        }
+    }
+
+    private val json = MediaType.APPLICATION_JSON
+    private fun parse(b: String): JsonNode = objectMapper.readTree(b)
+    private fun itemId(name: String) = itemRepository.findAll().first { it.name == name }.id
+
+    private fun user(prefix: String): String {
+        val n = seq.incrementAndGet()
+        val email = "$prefix$n@decor.test"
+        mockMvc.post("/api/v1/auth/signup") { contentType = json; content = """{"email":"$email","password":"P@ssw0rd!","nickname":"d$prefix$n"}""" }.andExpect { status { isCreated() } }
+        return parse(mockMvc.post("/api/v1/auth/login") { contentType = json; content = """{"email":"$email","password":"P@ssw0rd!"}""" }.andReturn().response.contentAsString).get("accessToken").asString()
+    }
+
+    private fun room(token: String): Long = parse(
+        mockMvc.post("/api/v1/rooms") { header("Authorization", "Bearer $token"); contentType = json; content = """{"name":"Decor Room","isPublic":true}""" }
+            .andReturn().response.contentAsString,
+    ).get("roomId").asLong()
+
+    /** 혼자인 룸의 APP 미션으로 50코인을 번 뒤 아이템 구매 */
+    private fun buy(token: String, name: String) {
+        val r = room(token)
+        val today = parse(mockMvc.get("/api/v1/rooms/$r/missions/today") { header("Authorization", "Bearer $token") }.andReturn().response.contentAsString).get("missionId").asLong()
+        mockMvc.post("/api/v1/missions/$today/proofs") { header("Authorization", "Bearer $token"); contentType = json; content = """{"mediaType":"TEXT","text":"ok"}""" }.andExpect { status { isCreated() } }
+        mockMvc.post("/api/v1/shop/items/${itemId(name)}/purchase") { header("Authorization", "Bearer $token") }.andExpect { status { isOk() } }
+    }
+
+    @Test
+    fun `멤버가 보유한 가구만 보유자 수만큼 배치할 수 있고 저장은 덮어쓰기다`() {
+        val owner = user("own"); val member = user("mem")
+        val roomId = room(owner)
+        mockMvc.post("/api/v1/rooms/$roomId/join") { header("Authorization", "Bearer $member") }.andExpect { status { isOk() } }
+        val chair = itemId("작은 의자"); val wall = itemId("작은 벽지"); val bed = itemId("비싼 침대"); val hat = itemId("데코용 모자")
+
+        // 아무도 의자가 없음 → 403
+        mockMvc.put("/api/v1/rooms/$roomId/decorations") {
+            header("Authorization", "Bearer $owner"); contentType = json
+            content = """{"placements":[{"itemId":$chair,"x":0.5,"y":0.5}]}"""
+        }.andExpect { status { isForbidden() }; jsonPath("$.code") { value("ITEM_NOT_OWNED_IN_ROOM") } }
+
+        buy(member, "작은 의자") // 멤버가 의자 1개 보유
+        // 의자 1개 OK (owner 는 멤버 소유 가구도 배치 가능), 2개는 보유 수 초과
+        mockMvc.put("/api/v1/rooms/$roomId/decorations") {
+            header("Authorization", "Bearer $owner"); contentType = json
+            content = """{"placements":[{"itemId":$chair,"x":0.5,"y":0.5,"z":1,"rotation":90}]}"""
+        }.andExpect {
+            status { isOk() }
+            jsonPath("$.placements.length()") { value(1) }
+            jsonPath("$.placements[0].rotation") { value(90) }
+            jsonPath("$.placements[0].item.category") { value("CHAIR") }
+            jsonPath("$.updatedBy.nickname") { exists() }
+        }
+        mockMvc.put("/api/v1/rooms/$roomId/decorations") {
+            header("Authorization", "Bearer $owner"); contentType = json
+            content = """{"placements":[{"itemId":$chair,"x":0.1,"y":0.1},{"itemId":$chair,"x":0.9,"y":0.9}]}"""
+        }.andExpect { status { isForbidden() } }
+
+        // 아바타 아이템은 배치 불가(404), 좌표 범위 밖 400, 배경은 WALL/FLOOR 만
+        mockMvc.put("/api/v1/rooms/$roomId/decorations") {
+            header("Authorization", "Bearer $owner"); contentType = json
+            content = """{"placements":[{"itemId":$hat,"x":0.5,"y":0.5}]}"""
+        }.andExpect { status { isNotFound() } }
+        mockMvc.put("/api/v1/rooms/$roomId/decorations") {
+            header("Authorization", "Bearer $owner"); contentType = json
+            content = """{"placements":[{"itemId":$chair,"x":1.5,"y":0.5}]}"""
+        }.andExpect { status { isBadRequest() } }
+        mockMvc.put("/api/v1/rooms/$roomId/decorations") {
+            header("Authorization", "Bearer $owner"); contentType = json
+            content = """{"backgroundItemId":$bed,"placements":[]}"""
+        }.andExpect { status { isBadRequest() } }
+
+        buy(owner, "작은 벽지")
+        // 배경 + 빈 배치로 덮어쓰기 → 의자 사라짐
+        mockMvc.put("/api/v1/rooms/$roomId/decorations") {
+            header("Authorization", "Bearer $member"); contentType = json
+            content = """{"backgroundItemId":$wall,"placements":[]}"""
+        }.andExpect { status { isOk() }; jsonPath("$.background.itemId") { value(wall) }; jsonPath("$.placements.length()") { value(0) } }
+
+        // 조회는 멤버 누구나 같은 결과, 비멤버 403
+        mockMvc.get("/api/v1/rooms/$roomId/decorations") { header("Authorization", "Bearer $owner") }
+            .andExpect { status { isOk() }; jsonPath("$.background.itemId") { value(wall) } }
+        mockMvc.get("/api/v1/rooms/$roomId/decorations") { header("Authorization", "Bearer ${user("x")}") }.andExpect { status { isForbidden() } }
+
+        // 배치 가능 목록: 의자(보유 1, 배치 0), 벽지(보유 1)
+        val avail = parse(mockMvc.get("/api/v1/rooms/$roomId/decorations/available") { header("Authorization", "Bearer $owner") }.andExpect { status { isOk() } }.andReturn().response.contentAsString)
+        val byName = avail.associateBy { it.get("item").get("name").asString() }
+        assertEquals(1, byName.getValue("작은 의자").get("ownerCount").asInt())
+        assertEquals(0, byName.getValue("작은 의자").get("placedCount").asInt())
+        assertEquals(1, byName.getValue("작은 벽지").get("ownerCount").asInt())
+    }
+}

@@ -28,6 +28,9 @@ enum class ErrorCode(val status: HttpStatus, val message: String) {
     ITEM_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 아이템입니다."),
     INSUFFICIENT_COINS(HttpStatus.CONFLICT, "코인이 부족합니다."),
     ITEM_ALREADY_OWNED(HttpStatus.CONFLICT, "이미 보유한 아이템입니다."),
+
+    // 데코 (api.md 8장)
+    ITEM_NOT_OWNED_IN_ROOM(HttpStatus.FORBIDDEN, "룸 멤버가 보유하지 않은 가구는 배치할 수 없습니다."),
     OWNER_MUST_TRANSFER(HttpStatus.CONFLICT, "방장인 룸이 있어 탈퇴할 수 없습니다. 먼저 방장을 위임하거나 룸을 삭제하세요."),
 
     // 룸 (api.md 4장)
