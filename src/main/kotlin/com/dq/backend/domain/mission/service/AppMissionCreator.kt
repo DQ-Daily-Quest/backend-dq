@@ -39,10 +39,10 @@ class AppMissionCreator(
                 roomId = roomId,
                 type = MissionType.APP,
                 content = template.content,
-                rewardType = RewardType.ITEM,
+                rewardType = RewardType.COIN,
                 dueAt = TimeUtils.endOfDayKst(today),
                 templateId = template.id,
-                rewardItemId = template.rewardItemId,
+                rewardCoins = template.rewardCoins,
                 date = today,
             ),
         )

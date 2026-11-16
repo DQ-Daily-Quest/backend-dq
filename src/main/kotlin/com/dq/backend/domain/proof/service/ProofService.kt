@@ -65,8 +65,9 @@ class ProofService(
         val DEFAULT_FEED_WINDOW: Duration = Duration.ofHours(24)
         const val MAX_PAGE_SIZE = 100
 
-        /** 확정에 필요한 표 수 = ceil((멤버 수 - 1) / 2), 최소 1 (12장 #15 기본안) */
-        fun requiredVotes(memberCount: Long): Int = maxOf(1, ceil((memberCount - 1) / 2.0).toInt())
+        /** 확정에 필요한 표 수. MEMBER 미션은 생성자 한 표, APP 미션은 ceil((멤버 수 - 1) / 2) 최소 1 (12장 #15 기본안) */
+        fun requiredVotes(mission: Mission, memberCount: Long): Int =
+            if (mission.isMember()) 1 else maxOf(1, ceil((memberCount - 1) / 2.0).toInt())
     }
 
     // ---------- 6.2 제출 ----------
@@ -76,6 +77,11 @@ class ProofService(
         val mission = getMission(missionId)
         requireMember(mission.roomId, userId)
         if (!mission.isActive()) throw BusinessException(ErrorCode.MISSION_EXPIRED)
+        when (mission.canSubmit(userId)) {
+            Mission.SubmitEligibility.CREATOR -> throw BusinessException(ErrorCode.CREATOR_CANNOT_SUBMIT)
+            Mission.SubmitEligibility.NOT_ASSIGNEE -> throw BusinessException(ErrorCode.NOT_MISSION_ASSIGNEE)
+            Mission.SubmitEligibility.OK -> Unit
+        }
         validate(request)
         if (proofRepository.existsByMissionIdAndUserIdAndStatusIn(missionId, userId, listOf(ProofStatus.PENDING, ProofStatus.APPROVED))) {
             throw BusinessException(ErrorCode.PROOF_ALREADY_SUBMITTED)
@@ -94,8 +100,8 @@ class ProofService(
         } catch (e: DataIntegrityViolationException) {
             throw BusinessException(ErrorCode.PROOF_ALREADY_SUBMITTED) // 동시 제출 경합
         }
-        // 멤버가 혼자인 룸은 제출 즉시 자동 승인 (12장 #16 기본안)
-        if (roomMemberRepository.countByIdRoomId(mission.roomId) <= 1) {
+        // 멤버가 혼자인 룸의 APP 미션은 제출 즉시 자동 승인 (12장 #16 기본안)
+        if (mission.isApp() && roomMemberRepository.countByIdRoomId(mission.roomId) <= 1) {
             proof.finalize(ProofStatus.APPROVED)
             rewardService.grantForApprovedProof(userId, mission, proof.id)
         }
@@ -134,6 +140,7 @@ class ProofService(
         val mission = getMission(proof.missionId)
         requireMember(mission.roomId, voterId)
         if (proof.userId == voterId) throw BusinessException(ErrorCode.CANNOT_VOTE_OWN_PROOF)
+        if (!mission.canVote(voterId)) throw BusinessException(ErrorCode.NOT_MISSION_APPROVER) // MEMBER 미션은 생성자만
         if (!proof.isPending()) throw BusinessException(ErrorCode.PROOF_ALREADY_FINALIZED)
 
         // 확정 전에는 투표 변경 허용 (12장 #18 기본안)
@@ -144,7 +151,7 @@ class ProofService(
         val votes = voteRepository.findAllByIdProofId(proofId)
         val approved = votes.count { it.vote == Vote.APPROVE }
         val rejected = votes.count { it.vote == Vote.REJECT }
-        val required = requiredVotes(roomMemberRepository.countByIdRoomId(mission.roomId))
+        val required = requiredVotes(mission, roomMemberRepository.countByIdRoomId(mission.roomId))
 
         var reward = null as com.dq.backend.domain.mission.dto.RewardResponse?
         when {
@@ -232,7 +239,7 @@ class ProofService(
         val mission = getMission(proof.missionId)
         val owner = userRepository.findByIdOrNull(proof.userId) ?: throw NotFoundException(ErrorCode.USER_NOT_FOUND)
         val votes = voteRepository.findAllByIdProofId(proof.id)
-        val required = requiredVotes(roomMemberRepository.countByIdRoomId(mission.roomId))
+        val required = requiredVotes(mission, roomMemberRepository.countByIdRoomId(mission.roomId))
         val voters = if (withVoters) {
             val users = userRepository.findAllById(votes.map { it.id.voterId }).associateBy { it.id }
             votes.mapNotNull { v -> users[v.id.voterId]?.let { VoterResponse(it.id, it.nickname, v.vote) } }

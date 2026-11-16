@@ -48,12 +48,14 @@ interface ProofRepository : JpaRepository<Proof, Long> {
         value = """
             select p from Proof p join Mission m on p.missionId = m.id
             where m.roomId = :roomId and p.status = 'PENDING' and p.userId <> :userId
+              and (m.type = 'APP' or m.createdBy = :userId)
               and not exists (select v from ProofVote v where v.id.proofId = p.id and v.id.voterId = :userId)
             order by p.createdAt desc
         """,
         countQuery = """
             select count(p) from Proof p join Mission m on p.missionId = m.id
             where m.roomId = :roomId and p.status = 'PENDING' and p.userId <> :userId
+              and (m.type = 'APP' or m.createdBy = :userId)
               and not exists (select v from ProofVote v where v.id.proofId = p.id and v.id.voterId = :userId)
         """,
     )
@@ -63,6 +65,7 @@ interface ProofRepository : JpaRepository<Proof, Long> {
         """
         select count(p) from Proof p join Mission m on p.missionId = m.id
         where m.roomId = :roomId and p.status = 'PENDING' and p.userId <> :userId
+          and (m.type = 'APP' or m.createdBy = :userId)
           and not exists (select v from ProofVote v where v.id.proofId = p.id and v.id.voterId = :userId)
         """,
     )
