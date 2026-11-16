@@ -19,4 +19,8 @@ interface RoomMemberRepository : JpaRepository<RoomMember, RoomMemberId> {
     @Modifying
     @Query("delete from RoomMember m where m.id.roomId = :roomId")
     fun deleteAllByRoomId(roomId: Long): Int
+
+    @Modifying
+    @Query("delete from RoomMember m where m.id.userId = :userId")
+    fun deleteAllByUserId(userId: Long): Int
 }

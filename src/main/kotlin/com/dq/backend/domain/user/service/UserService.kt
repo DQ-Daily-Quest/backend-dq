@@ -1,6 +1,10 @@
 package com.dq.backend.domain.user.service
 
+import com.dq.backend.domain.auth.repository.UserAuthProviderRepository
 import com.dq.backend.domain.auth.service.RefreshTokenService
+import com.dq.backend.domain.room.repository.RoomRepository
+import com.dq.backend.domain.user.dto.WithdrawRequest
+import java.time.Instant
 import com.dq.backend.domain.proof.entity.ProofStatus
 import com.dq.backend.domain.reward.dto.CoinTransactionResponse
 import com.dq.backend.domain.reward.dto.MyItemResponse
@@ -40,10 +44,12 @@ class UserService(
     private val itemRepository: ItemRepository,
     private val userItemRepository: UserItemRepository,
     private val coinTransactionRepository: CoinTransactionRepository,
+    private val roomRepository: RoomRepository,
+    private val authProviderRepository: UserAuthProviderRepository,
 ) {
 
     fun getUser(userId: Long): User =
-        userRepository.findByIdOrNull(userId) ?: throw NotFoundException(ErrorCode.USER_NOT_FOUND)
+        userRepository.findByIdOrNull(userId)?.takeIf { !it.isDeleted } ?: throw NotFoundException(ErrorCode.USER_NOT_FOUND)
 
     fun getMe(userId: Long): UserMeResponse {
         val user = getUser(userId)
@@ -110,7 +116,8 @@ class UserService(
     @Transactional
     fun changePassword(userId: Long, request: ChangePasswordRequest) {
         val user = getUser(userId)
-        if (!passwordEncoder.matches(request.currentPassword, user.passwordHash)) {
+        val hash = user.passwordHash ?: throw BusinessException(ErrorCode.NO_PASSWORD_SET)
+        if (!passwordEncoder.matches(request.currentPassword, hash)) {
             throw BusinessException(ErrorCode.INVALID_CREDENTIALS, "현재 비밀번호가 일치하지 않습니다.")
         }
         if (request.currentPassword == request.newPassword) {
@@ -118,6 +125,29 @@ class UserService(
         }
         user.passwordHash = requireNotNull(passwordEncoder.encode(request.newPassword))
         refreshTokenService.revokeAll(userId)
+    }
+
+    /**
+     * 회원 탈퇴 (api.md 3.6). 방장인 룸이 있으면 거부. 계정 정보는 비우고 활동 기록은 익명화해 보존한다.
+     * 비밀번호가 있는 계정은 비밀번호 확인, 소셜 전용 계정은 로그인 자체로 본인 확인.
+     */
+    @Transactional
+    fun withdraw(userId: Long, request: WithdrawRequest) {
+        val user = getUser(userId)
+        user.passwordHash?.let { hash ->
+            val pw = request.password ?: throw BusinessException(ErrorCode.VALIDATION_ERROR, "password는 필수입니다.")
+            if (!passwordEncoder.matches(pw, hash)) throw BusinessException(ErrorCode.INVALID_CREDENTIALS)
+        }
+        if (roomRepository.existsByOwnerId(userId)) throw BusinessException(ErrorCode.OWNER_MUST_TRANSFER)
+
+        roomMemberRepository.deleteAllByUserId(userId)
+        refreshTokenService.revokeAll(userId)
+        authProviderRepository.deleteAllByUserId(userId)
+        user.email = null
+        user.passwordHash = null
+        user.fcmToken = null
+        user.nickname = "탈퇴회원$userId".take(12)
+        user.deletedAt = Instant.now()
     }
 
     @Transactional

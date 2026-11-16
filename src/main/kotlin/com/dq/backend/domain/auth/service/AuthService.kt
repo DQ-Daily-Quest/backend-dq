@@ -1,6 +1,12 @@
 package com.dq.backend.domain.auth.service
 
 import com.dq.backend.domain.auth.dto.LoginRequest
+import com.dq.backend.domain.auth.entity.UserAuthProvider
+import com.dq.backend.domain.auth.oauth.InvalidOAuthTokenException
+import com.dq.backend.domain.auth.oauth.OAuthIdTokenVerifier
+import com.dq.backend.domain.auth.oauth.OAuthProfile
+import com.dq.backend.domain.auth.oauth.OAuthProvider
+import com.dq.backend.domain.auth.repository.UserAuthProviderRepository
 import com.dq.backend.domain.auth.dto.RefreshRequest
 import com.dq.backend.domain.auth.dto.SignupRequest
 import com.dq.backend.domain.auth.dto.SignupResponse
@@ -24,6 +30,8 @@ class AuthService(
     private val jwtProvider: JwtProvider,
     private val refreshTokenService: RefreshTokenService,
     private val defaultItemService: DefaultItemService,
+    private val authProviderRepository: UserAuthProviderRepository,
+    private val oauthVerifier: OAuthIdTokenVerifier,
 ) {
 
     @Transactional
@@ -43,12 +51,55 @@ class AuthService(
 
     @Transactional
     fun login(request: LoginRequest): TokenResponse {
-        val user = userRepository.findByEmail(request.email)
+        val user = userRepository.findByEmail(request.email)?.takeIf { !it.isDeleted }
             ?: throw BusinessException(ErrorCode.INVALID_CREDENTIALS)
-        if (!passwordEncoder.matches(request.password, user.passwordHash)) {
+        val hash = user.passwordHash ?: throw BusinessException(ErrorCode.INVALID_CREDENTIALS) // 소셜 전용 계정
+        if (!passwordEncoder.matches(request.password, hash)) {
             throw BusinessException(ErrorCode.INVALID_CREDENTIALS)
         }
         return issueTokens(user)
+    }
+
+    /**
+     * 소셜 로그인 (api.md 2.5). ID 토큰 검증 → 연결된 계정 조회 → 없으면 생성·연결 → 자체 JWT 발급.
+     * 같은 이메일의 기존 계정과 자동 병합하지 않는다 (별도 계정, Manyfast 질문 기본안).
+     */
+    @Transactional
+    fun oauthLogin(providerName: String, idToken: String): TokenResponse {
+        val provider = runCatching { OAuthProvider.valueOf(providerName.uppercase()) }
+            .getOrElse { throw BusinessException(ErrorCode.VALIDATION_ERROR, "지원하지 않는 provider: $providerName (google, kakao)") }
+        val profile = try {
+            oauthVerifier.verify(provider, idToken)
+        } catch (e: InvalidOAuthTokenException) {
+            throw BusinessException(ErrorCode.INVALID_OAUTH_TOKEN, e.message ?: ErrorCode.INVALID_OAUTH_TOKEN.message)
+        }
+        authProviderRepository.findByProviderAndProviderUserId(provider, profile.providerUserId)?.let { link ->
+            val user = userRepository.findByIdOrNull(link.userId)?.takeIf { !it.isDeleted }
+                ?: throw BusinessException(ErrorCode.INVALID_OAUTH_TOKEN, "탈퇴한 계정입니다.")
+            return issueTokens(user)
+        }
+        val user = createSocialUser(profile)
+        authProviderRepository.save(UserAuthProvider(user.id, provider, profile.providerUserId))
+        return issueTokens(user).copy(isNewUser = true)
+    }
+
+    private fun createSocialUser(profile: OAuthProfile): User {
+        val email = profile.email?.takeIf { !userRepository.existsByEmail(it) } // 이미 쓰는 이메일이면 비워 둔다(병합 안 함)
+        val user = userRepository.save(User(email = email, passwordHash = null, nickname = uniqueNickname(profile.nickname)))
+        defaultItemService.grantDefaults(user)
+        return user
+    }
+
+    /** 제공자 닉네임을 2~12자로 다듬고, 중복이면 숫자 접미사를 붙인다 */
+    private fun uniqueNickname(raw: String?): String {
+        val base = raw?.trim()?.replace(Regex("\\s+"), "")?.take(10)?.takeIf { it.length >= 2 } ?: "사용자"
+        if (!userRepository.existsByNickname(base)) return base
+        var n = 1
+        while (true) {
+            val candidate = (base.take(12 - n.toString().length) + n)
+            if (!userRepository.existsByNickname(candidate)) return candidate
+            n++
+        }
     }
 
     /** Refresh Token 회전: 기존 토큰 폐기 후 Access/Refresh 모두 새로 발급 (api.md 2.3) */

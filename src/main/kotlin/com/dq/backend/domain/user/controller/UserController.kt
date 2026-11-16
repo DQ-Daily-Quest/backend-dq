@@ -5,6 +5,8 @@ import com.dq.backend.domain.user.dto.FcmTokenRequest
 import com.dq.backend.domain.user.dto.UpdateMeRequest
 import com.dq.backend.domain.user.dto.UserMeResponse
 import com.dq.backend.domain.user.dto.UserPublicResponse
+import com.dq.backend.domain.user.dto.WithdrawRequest
+import org.springframework.web.bind.annotation.DeleteMapping
 import com.dq.backend.domain.reward.dto.CoinTransactionResponse
 import com.dq.backend.domain.reward.dto.MyItemResponse
 import com.dq.backend.domain.reward.entity.ItemCategory
@@ -65,6 +67,12 @@ class UserController(private val userService: UserService) {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun changePassword(@CurrentUser userId: Long, @Valid @RequestBody request: ChangePasswordRequest) =
         userService.changePassword(userId, request)
+
+    @Operation(summary = "회원 탈퇴 (방장인 룸이 있으면 409, 활동 기록은 익명화 보존)")
+    @DeleteMapping("/me")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun withdraw(@CurrentUser userId: Long, @RequestBody(required = false) request: WithdrawRequest?) =
+        userService.withdraw(userId, request ?: WithdrawRequest())
 
     @Operation(summary = "푸시 알림 토큰 등록")
     @PutMapping("/me/fcm-token")

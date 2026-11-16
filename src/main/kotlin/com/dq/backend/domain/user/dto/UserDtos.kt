@@ -32,7 +32,7 @@ data class UserStats(
 /** GET /users/me (api.md 3.1) */
 data class UserMeResponse(
     val userId: Long,
-    val email: String,
+    val email: String?,
     val nickname: String,
     val coins: Int,
     val avatar: AvatarDto,
@@ -87,6 +87,9 @@ data class FcmTokenRequest(
     @field:Size(max = 512)
     val token: String,
 )
+
+/** DELETE /users/me (api.md 3.6). 비밀번호가 있는 계정만 password 필수 */
+data class WithdrawRequest(val password: String? = null)
 
 /** PATCH /users/me/password (api.md 3.5) */
 data class ChangePasswordRequest(
