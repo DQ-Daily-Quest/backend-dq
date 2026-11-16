@@ -14,8 +14,8 @@ class MissionTemplate(
     @Column(nullable = false, length = 100)
     val content: String,
 
-    @Column(name = "reward_item_id")
-    val rewardItemId: Long? = null,
+    @Column(name = "reward_coins", nullable = false)
+    val rewardCoins: Int = 50,
 
     @Column(nullable = false)
     var active: Boolean = true,

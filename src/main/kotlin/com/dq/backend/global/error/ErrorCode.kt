@@ -44,6 +44,9 @@ enum class ErrorCode(val status: HttpStatus, val message: String) {
     MISSION_HAS_PROOFS(HttpStatus.CONFLICT, "이미 인증이 제출된 미션은 수정·삭제할 수 없습니다."),
     APP_MISSION_IMMUTABLE(HttpStatus.CONFLICT, "APP 미션은 수정·삭제할 수 없습니다."),
     NO_ACTIVE_TEMPLATE(HttpStatus.INTERNAL_SERVER_ERROR, "활성 미션 템플릿이 없습니다."),
+    CREATOR_CANNOT_SUBMIT(HttpStatus.FORBIDDEN, "자기가 만든 미션에는 인증을 올릴 수 없습니다."),
+    NOT_MISSION_ASSIGNEE(HttpStatus.FORBIDDEN, "이 미션의 대상 멤버만 인증할 수 있습니다."),
+    NOT_MISSION_APPROVER(HttpStatus.FORBIDDEN, "멤버 미션은 미션을 만든 사람만 승인·거절할 수 있습니다."),
 
     // 인증 제출 (api.md 6장)
     PROOF_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 인증입니다."),

@@ -90,25 +90,30 @@ class ProofFlowTest {
         parse(mockMvc.get("/api/v1/users/me") { header("Authorization", "Bearer $token") }.andReturn().response.contentAsString)
 
     @Test
-    fun `혼자인 룸에서 인증을 올리면 즉시 승인되고 코인이 지급된다`() {
+    fun `혼자인 룸에서 APP 미션 인증을 올리면 즉시 승인되고 템플릿 코인이 지급된다`() {
         val solo = user("solo")
         val roomId = room(solo)
-        val missionId = memberMission(solo, roomId, coins = 100)
-        submitText(solo, missionId).andExpect {
+        val todayId = parse(
+            mockMvc.get("/api/v1/rooms/$roomId/missions/today") { header("Authorization", "Bearer $solo") }
+                .andExpect { jsonPath("$.reward.type") { value("COIN") }; jsonPath("$.reward.amount") { value(50) } }
+                .andReturn().response.contentAsString,
+        ).get("missionId").asLong()
+        submitText(solo, todayId).andExpect {
             status { isCreated() }
             jsonPath("$.status") { value("APPROVED") }
             jsonPath("$.approval.required") { value(1) }
-            jsonPath("$.user.nickname") { exists() }
         }
         val me = me(solo)
-        assertEquals(100, me.get("coins").asInt())
+        assertEquals(50, me.get("coins").asInt())
         assertEquals(1, me.get("stats").get("completedMissionCount").asInt())
-        // 같은 미션에 다시 제출 불가
-        submitText(solo, missionId).andExpect { status { isConflict() }; jsonPath("$.code") { value("PROOF_ALREADY_SUBMITTED") } }
+        submitText(solo, todayId).andExpect { status { isConflict() }; jsonPath("$.code") { value("PROOF_ALREADY_SUBMITTED") } }
+        // 멤버 미션은 생성자가 직접 인증할 수 없다
+        val mine = memberMission(solo, roomId)
+        submitText(solo, mine).andExpect { status { isForbidden() }; jsonPath("$.code") { value("CREATOR_CANNOT_SUBMIT") } }
     }
 
     @Test
-    fun `멤버 승인으로 확정되면 보상이 한 번 지급되고 이후 투표는 거부된다`() {
+    fun `멤버 미션은 생성자만 승인할 수 있고 승인되면 보상이 한 번 지급된다`() {
         val owner = user("own"); val a = user("a"); val b = user("b")
         val roomId = room(owner); join(a, roomId); join(b, roomId)
         val missionId = memberMission(owner, roomId, coins = 50)
@@ -116,62 +121,60 @@ class ProofFlowTest {
             submitText(a, missionId).andExpect {
                 status { isCreated() }
                 jsonPath("$.status") { value("PENDING") }
-                jsonPath("$.approval.required") { value(1) } // ceil((3-1)/2) = 1
+                jsonPath("$.approval.required") { value(1) } // 생성자 한 표
             }.andReturn().response.contentAsString,
         ).get("proofId").asLong()
 
-        // 본인 투표 금지
         mockMvc.post("/api/v1/proofs/$proofId/approve") { header("Authorization", "Bearer $a") }
             .andExpect { status { isForbidden() }; jsonPath("$.code") { value("CANNOT_VOTE_OWN_PROOF") } }
+        // 생성자가 아닌 멤버는 투표 불가
+        mockMvc.post("/api/v1/proofs/$proofId/approve") { header("Authorization", "Bearer $b") }
+            .andExpect { status { isForbidden() }; jsonPath("$.code") { value("NOT_MISSION_APPROVER") } }
         // 미션 응답에 myProof / proofCount 반영
         mockMvc.get("/api/v1/rooms/$roomId/missions") { header("Authorization", "Bearer $a"); param("type", "MEMBER") }
             .andExpect { jsonPath("$.content[0].myProof.status") { value("PENDING") }; jsonPath("$.content[0].proofCount") { value(1) } }
-        // 승인 대기 목록: b 에게 보이고 a(본인)에게는 안 보임
-        mockMvc.get("/api/v1/rooms/$roomId/proofs/pending") { header("Authorization", "Bearer $b") }
+        // 승인 대기 목록: 생성자(owner)에게만 보이고 b, a 에게는 안 보임
+        mockMvc.get("/api/v1/rooms/$roomId/proofs/pending") { header("Authorization", "Bearer $owner") }
             .andExpect { jsonPath("$.totalElements") { value(1) } }
-        mockMvc.get("/api/v1/rooms/$roomId/proofs/pending") { header("Authorization", "Bearer $a") }
+        mockMvc.get("/api/v1/rooms/$roomId/proofs/pending") { header("Authorization", "Bearer $b") }
             .andExpect { jsonPath("$.totalElements") { value(0) } }
-        mockMvc.get("/api/v1/rooms/mine") { header("Authorization", "Bearer $b") }
+        mockMvc.get("/api/v1/rooms/mine") { header("Authorization", "Bearer $owner") }
             .andExpect { jsonPath("$[0].pendingProofCount") { value(1) } }
 
-        // owner 승인 → 확정 + 코인 지급
         mockMvc.post("/api/v1/proofs/$proofId/approve") { header("Authorization", "Bearer $owner") }
             .andExpect {
                 status { isOk() }
                 jsonPath("$.status") { value("APPROVED") }
                 jsonPath("$.rewardGranted.type") { value("COIN") }
                 jsonPath("$.rewardGranted.amount") { value(50) }
+                jsonPath("$.rewardGranted.streakBonus") { value(0) }
             }
         assertEquals(50, me(a).get("coins").asInt())
-        // 확정 후 투표 불가, 대기 목록에서 사라짐
-        mockMvc.post("/api/v1/proofs/$proofId/approve") { header("Authorization", "Bearer $b") }
+        mockMvc.post("/api/v1/proofs/$proofId/reject") { header("Authorization", "Bearer $owner") }
             .andExpect { status { isConflict() }; jsonPath("$.code") { value("PROOF_ALREADY_FINALIZED") } }
-        mockMvc.get("/api/v1/rooms/$roomId/proofs/pending") { header("Authorization", "Bearer $b") }
+        mockMvc.get("/api/v1/rooms/$roomId/proofs/pending") { header("Authorization", "Bearer $owner") }
             .andExpect { jsonPath("$.totalElements") { value(0) } }
-        // 삭제도 불가 (확정됨)
-        mockMvc.delete("/api/v1/proofs/$proofId") { header("Authorization", "Bearer $a") }
-            .andExpect { status { isConflict() } }
+        mockMvc.delete("/api/v1/proofs/$proofId") { header("Authorization", "Bearer $a") }.andExpect { status { isConflict() } }
     }
 
     @Test
-    fun `거절이 기준에 도달하면 REJECTED 되고 재제출할 수 있으며 투표는 변경 가능하다`() {
+    fun `APP 미션은 멤버 투표로 확정되고 거절 후 재제출할 수 있으며 투표는 변경 가능하다`() {
         val owner = user("own"); val a = user("a"); val b = user("b"); val c = user("c")
         val roomId = room(owner); join(a, roomId); join(b, roomId); join(c, roomId)
-        val missionId = memberMission(owner, roomId)
-        val proofId = parse(submitText(a, missionId).andReturn().response.contentAsString).get("proofId").asLong()
+        val appId = parse(
+            mockMvc.get("/api/v1/rooms/$roomId/missions/today") { header("Authorization", "Bearer $a") }.andReturn().response.contentAsString,
+        ).get("missionId").asLong()
+        val proofId = parse(submitText(a, appId).andReturn().response.contentAsString).get("proofId").asLong()
         // 4명 → required = ceil(3/2) = 2
         mockMvc.post("/api/v1/proofs/$proofId/reject") { header("Authorization", "Bearer $b") }
             .andExpect { jsonPath("$.status") { value("PENDING") }; jsonPath("$.approval.rejected") { value(1) }; jsonPath("$.approval.required") { value(2) } }
-        // b 가 마음을 바꿔 승인 → 거절 0, 승인 1
         mockMvc.post("/api/v1/proofs/$proofId/approve") { header("Authorization", "Bearer $b") }
             .andExpect { jsonPath("$.approval.approved") { value(1) }; jsonPath("$.approval.rejected") { value(0) } }
-        // c, owner 거절 → REJECTED
         mockMvc.post("/api/v1/proofs/$proofId/reject") { header("Authorization", "Bearer $c") }.andExpect { jsonPath("$.status") { value("PENDING") } }
         mockMvc.post("/api/v1/proofs/$proofId/reject") { header("Authorization", "Bearer $owner") }
             .andExpect { jsonPath("$.status") { value("REJECTED") }; jsonPath("$.rewardGranted") { value(null) } }
         assertEquals(0, me(a).get("coins").asInt())
-        // 거절된 뒤 재제출 가능
-        submitText(a, missionId, "다시 했어요").andExpect { status { isCreated() }; jsonPath("$.status") { value("PENDING") } }
+        submitText(a, appId, "다시 했어요").andExpect { status { isCreated() }; jsonPath("$.status") { value("PENDING") } }
     }
 
     @Test

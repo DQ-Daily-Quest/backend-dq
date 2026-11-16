@@ -81,6 +81,10 @@ class MissionService(
         val now = Instant.now()
         val dueAt = request.dueAt ?: now.plus(DEFAULT_MEMBER_MISSION_DURATION)
         if (!dueAt.isAfter(now)) throw BusinessException(ErrorCode.VALIDATION_ERROR, "dueAt은 미래 시각이어야 합니다.")
+        request.assigneeUserId?.let { assignee ->
+            if (assignee == userId) throw BusinessException(ErrorCode.VALIDATION_ERROR, "본인을 대상으로 지정할 수 없습니다.")
+            if (!roomMemberRepository.existsByIdRoomIdAndIdUserId(roomId, assignee)) throw NotFoundException(ErrorCode.NOT_A_MEMBER)
+        }
         val mission = missionRepository.save(
             Mission(
                 roomId = roomId,
@@ -90,6 +94,7 @@ class MissionService(
                 dueAt = dueAt,
                 rewardCoins = request.rewardCoins,
                 createdBy = userId,
+                assigneeId = request.assigneeUserId,
             ),
         )
         return toResponses(userId, listOf(mission)).first()
@@ -159,11 +164,13 @@ class MissionService(
         val ids = missions.map { it.id }
         val counts = proofStats.proofCounts(ids)
         val mine = proofStats.myProofs(userId, ids)
-        val creators = userRepository.findAllById(missions.mapNotNull { it.createdBy }.distinct()).associateBy { it.id }
+        val userIds = (missions.mapNotNull { it.createdBy } + missions.mapNotNull { it.assigneeId }).distinct()
+        val users = userRepository.findAllById(userIds).associateBy { it.id }
         return missions.map { m ->
             MissionResponse.from(
                 m,
-                createdBy = m.createdBy?.let { creators[it] }?.let { UserBrief.from(it) },
+                createdBy = m.createdBy?.let { users[it] }?.let { UserBrief.from(it) },
+                assignee = m.assigneeId?.let { users[it] }?.let { UserBrief.from(it) },
                 myProof = mine[m.id],
                 proofCount = counts[m.id] ?: 0,
             )

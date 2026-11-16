@@ -19,6 +19,8 @@ data class CreateMemberMissionRequest(
     @field:NotNull @field:Min(10) @field:Max(500)
     val rewardCoins: Int,
     val dueAt: Instant? = null,
+    /** 대상 멤버. 생략하면 룸 전체 대상 */
+    val assigneeUserId: Long? = null,
 )
 
 /** PATCH /missions/{missionId} (api.md 5.5) */
@@ -28,13 +30,11 @@ data class UpdateMemberMissionRequest(
     val dueAt: Instant? = null,
 )
 
-/** 보상 아이템 요약. TODO(feat/reward): items 테이블 연결 후 name/imageUrl 채움 */
-data class RewardItemBrief(val itemId: Long, val name: String?, val imageUrl: String?)
-
+/** 보상 (api.md 5.1, 6.4). v0.3부터 코인만. streakBonus 는 6.4 rewardGranted 에서만 의미가 있다. */
 data class RewardResponse(
     val type: RewardType,
-    val item: RewardItemBrief? = null,
-    val amount: Int? = null,
+    val amount: Int,
+    val streakBonus: Int = 0,
 )
 
 /** 요청자가 제출한 인증 요약 (PENDING/APPROVED) */
@@ -47,6 +47,7 @@ data class MissionResponse(
     val content: String,
     val reward: RewardResponse,
     val createdBy: UserBrief?,
+    val assignee: UserBrief?,
     val date: LocalDate?,
     val dueAt: Instant,
     val myProof: MyProofSummary?,
@@ -54,15 +55,13 @@ data class MissionResponse(
     val createdAt: Instant,
 ) {
     companion object {
-        fun from(m: Mission, createdBy: UserBrief?, myProof: MyProofSummary?, proofCount: Long) = MissionResponse(
+        fun from(m: Mission, createdBy: UserBrief?, assignee: UserBrief?, myProof: MyProofSummary?, proofCount: Long) = MissionResponse(
             missionId = m.id,
             type = m.type,
             content = m.content,
-            reward = when (m.rewardType) {
-                RewardType.ITEM -> RewardResponse(RewardType.ITEM, item = m.rewardItemId?.let { RewardItemBrief(it, null, null) })
-                RewardType.COIN -> RewardResponse(RewardType.COIN, amount = m.rewardCoins)
-            },
+            reward = RewardResponse(RewardType.COIN, amount = m.rewardCoins ?: 0),
             createdBy = createdBy,
+            assignee = assignee,
             date = m.date,
             dueAt = m.dueAt,
             myProof = myProof,
@@ -88,6 +87,7 @@ data class MissionDetailResponse(
     val content: String,
     val reward: RewardResponse,
     val createdBy: UserBrief?,
+    val assignee: UserBrief?,
     val date: LocalDate?,
     val dueAt: Instant,
     val myProof: MyProofSummary?,
@@ -97,7 +97,7 @@ data class MissionDetailResponse(
 ) {
     companion object {
         fun from(r: MissionResponse, proofs: List<MissionProofItem>) = MissionDetailResponse(
-            r.missionId, r.type, r.content, r.reward, r.createdBy, r.date, r.dueAt, r.myProof, r.proofCount, r.createdAt, proofs,
+            r.missionId, r.type, r.content, r.reward, r.createdBy, r.assignee, r.date, r.dueAt, r.myProof, r.proofCount, r.createdAt, proofs,
         )
     }
 }

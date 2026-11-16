@@ -73,7 +73,7 @@ class MissionFlowTest {
                 .andExpect {
                     status { isOk() }
                     jsonPath("$.type") { value("APP") }
-                    jsonPath("$.reward.type") { value("ITEM") }
+                    jsonPath("$.reward.type") { value("COIN") }
                     jsonPath("$.createdBy") { value(null) }
                     jsonPath("$.date") { exists() }
                     jsonPath("$.myProof") { value(null) }
@@ -209,5 +209,40 @@ class MissionFlowTest {
         val byRoom = groups.associateBy { it.get("room").get("roomId").asLong() }
         assertEquals(1, byRoom.getValue(r1).get("missions").size()) // APP 만
         assertEquals(2, byRoom.getValue(r2).get("missions").size()) // APP + MEMBER
+    }
+
+    @Test
+    fun `대상 멤버를 지정한 미션은 그 멤버만 인증할 수 있다`() {
+        val owner = user("own"); val a = user("a"); val b = user("b")
+        val roomId = room(owner)
+        mockMvc.post("/api/v1/rooms/$roomId/join") { header("Authorization", "Bearer $a") }.andExpect { status { isOk() } }
+        mockMvc.post("/api/v1/rooms/$roomId/join") { header("Authorization", "Bearer $b") }.andExpect { status { isOk() } }
+        val aId = json(mockMvc.get("/api/v1/users/me") { header("Authorization", "Bearer $a") }.andReturn().response.contentAsString).get("userId").asLong()
+        val ownerId = json(mockMvc.get("/api/v1/users/me") { header("Authorization", "Bearer $owner") }.andReturn().response.contentAsString).get("userId").asLong()
+
+        // 본인 지정 400, 비멤버 지정 404
+        mockMvc.post("/api/v1/rooms/$roomId/missions") {
+            header("Authorization", "Bearer $owner"); contentType = MediaType.APPLICATION_JSON
+            content = """{"content":"나한테","rewardCoins":50,"assigneeUserId":$ownerId}"""
+        }.andExpect { status { isBadRequest() } }
+        mockMvc.post("/api/v1/rooms/$roomId/missions") {
+            header("Authorization", "Bearer $owner"); contentType = MediaType.APPLICATION_JSON
+            content = """{"content":"없는 사람","rewardCoins":50,"assigneeUserId":999999}"""
+        }.andExpect { status { isNotFound() }; jsonPath("$.code") { value("NOT_A_MEMBER") } }
+
+        val missionId = json(
+            mockMvc.post("/api/v1/rooms/$roomId/missions") {
+                header("Authorization", "Bearer $owner"); contentType = MediaType.APPLICATION_JSON
+                content = """{"content":"a만 하는 미션","rewardCoins":50,"assigneeUserId":$aId}"""
+            }.andExpect { status { isCreated() }; jsonPath("$.assignee.userId") { value(aId) } }.andReturn().response.contentAsString,
+        ).get("missionId").asLong()
+
+        val proof = """{"mediaType":"TEXT","text":"했어요"}"""
+        mockMvc.post("/api/v1/missions/$missionId/proofs") { header("Authorization", "Bearer $b"); contentType = MediaType.APPLICATION_JSON; content = proof }
+            .andExpect { status { isForbidden() }; jsonPath("$.code") { value("NOT_MISSION_ASSIGNEE") } }
+        mockMvc.post("/api/v1/missions/$missionId/proofs") { header("Authorization", "Bearer $owner"); contentType = MediaType.APPLICATION_JSON; content = proof }
+            .andExpect { status { isForbidden() }; jsonPath("$.code") { value("CREATOR_CANNOT_SUBMIT") } }
+        mockMvc.post("/api/v1/missions/$missionId/proofs") { header("Authorization", "Bearer $a"); contentType = MediaType.APPLICATION_JSON; content = proof }
+            .andExpect { status { isCreated() } }
     }
 }
