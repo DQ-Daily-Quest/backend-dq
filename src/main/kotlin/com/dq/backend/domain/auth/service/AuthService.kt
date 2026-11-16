@@ -6,6 +6,7 @@ import com.dq.backend.domain.auth.dto.SignupRequest
 import com.dq.backend.domain.auth.dto.SignupResponse
 import com.dq.backend.domain.auth.dto.TokenResponse
 import com.dq.backend.domain.auth.dto.UserSummary
+import com.dq.backend.domain.reward.service.DefaultItemService
 import com.dq.backend.domain.user.entity.User
 import com.dq.backend.domain.user.repository.UserRepository
 import com.dq.backend.global.error.BusinessException
@@ -22,6 +23,7 @@ class AuthService(
     private val passwordEncoder: PasswordEncoder,
     private val jwtProvider: JwtProvider,
     private val refreshTokenService: RefreshTokenService,
+    private val defaultItemService: DefaultItemService,
 ) {
 
     @Transactional
@@ -35,6 +37,7 @@ class AuthService(
                 nickname = request.nickname,
             ),
         )
+        defaultItemService.grantDefaults(user) // 기본 아바타 아이템 지급·착용
         return SignupResponse.from(user)
     }
 
