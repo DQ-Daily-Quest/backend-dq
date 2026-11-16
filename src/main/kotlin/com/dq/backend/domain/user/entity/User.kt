@@ -8,17 +8,20 @@ import jakarta.persistence.GeneratedValue
 import jakarta.persistence.GenerationType
 import jakarta.persistence.Id
 import jakarta.persistence.Table
+import java.time.Instant
 import java.time.LocalDate
 
 /** users 테이블 (api.md 10장). 아바타 착용 정보는 Avatar 임베디드로 컬럼 분리 저장. */
 @Entity
 @Table(name = "users")
 class User(
-    @Column(nullable = false, unique = true, length = 255)
-    val email: String,
+    /** 소셜 계정은 null 일 수 있고, 탈퇴 시 null 로 비운다 */
+    @Column(unique = true, length = 255)
+    var email: String?,
 
-    @Column(name = "password_hash", nullable = false)
-    var passwordHash: String,
+    /** 소셜 전용 계정은 null */
+    @Column(name = "password_hash")
+    var passwordHash: String?,
 
     @Column(nullable = false, unique = true, length = 12)
     var nickname: String,
@@ -50,6 +53,12 @@ class User(
 
     @Column(name = "last_streak_date")
     var lastStreakDate: LocalDate? = null
+
+    @Column(name = "deleted_at")
+    var deletedAt: Instant? = null
+
+    val hasPassword: Boolean get() = passwordHash != null
+    val isDeleted: Boolean get() = deletedAt != null
 
     fun addCoins(amount: Int) {
         require(coins + amount >= 0) { "코인이 부족합니다." }

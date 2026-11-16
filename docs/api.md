@@ -123,6 +123,7 @@ Authorization: Bearer {accessToken}
 | POST | `/auth/login` | 로그인 | |
 | POST | `/auth/refresh` | 토큰 재발급 | |
 | POST | `/auth/logout` | 로그아웃 (Refresh Token 폐기) | 🔒 |
+| POST | `/auth/oauth/{provider}` | 소셜 로그인 (google \| kakao) | |
 
 ### 2.1 회원가입 `POST /auth/signup`
 
@@ -192,6 +193,25 @@ Authorization: Bearer {accessToken}
 요청 본문 없음. 서버에 저장된 이 사용자의 Refresh Token을 모두 폐기합니다 (모든 기기 로그아웃). Access Token은 만료 시각까지 유효합니다.
 
 응답 `204`
+
+### 2.5 소셜 로그인 `POST /auth/oauth/{provider}`
+
+`provider` = `google` | `kakao`. 앱이 각 SDK로 받은 **ID 토큰**을 보내면 서버가 검증한 뒤 연결된 계정으로 로그인하거나 새 계정을 만들고, 2.2와 같은 자체 JWT를 발급합니다. 이후 API는 이메일 로그인과 동일합니다.
+
+```json
+{ "idToken": "eyJhbGciOi..." }
+```
+
+응답 `200`: 2.2 토큰 구조 + `isNewUser`(이번 호출로 계정이 생성됐는지)
+
+검증 규칙
+- Google: JWKS 서명, `iss` = accounts.google.com, `aud` = 서버용 웹 클라이언트 ID. 프로필: `sub`, `name`, `email`(검증된 경우), `picture`.
+- Kakao(OpenID Connect): JWKS 서명, `iss` = https://kauth.kakao.com, `aud` = REST API 키 또는 네이티브 앱 키. 프로필: `sub`, `nickname`, `picture`. 이메일은 비즈 앱 전환 전이라 받지 않음.
+- 계정 생성 시 닉네임은 제공자 닉네임을 2~12자로 다듬고 중복이면 숫자 접미사. 이메일이 이미 다른 계정에 있으면 비워 둠(자동 병합 안 함 †). 기본 아이템 자동 지급.
+- 소셜 전용 계정은 `password_hash`가 없어 이메일 로그인·비밀번호 변경이 불가(`NO_PASSWORD_SET`, 409). 탈퇴는 비밀번호 없이 가능.
+- 연결 정보는 `user_auth_providers (provider, provider_user_id)`에 저장. 탈퇴 시 연결이 삭제되어 같은 소셜 계정으로 다시 로그인하면 새 계정이 만들어집니다.
+
+에러: `INVALID_OAUTH_TOKEN` (401), `VALIDATION_ERROR` (400, 지원하지 않는 provider)
 
 ---
 
@@ -964,7 +984,8 @@ users ──< room_members >── rooms ──< missions ──< proofs ──<
 
 | 테이블 | 주요 컬럼 | 비고 |
 |---|---|---|
-| users | id, email(uq), password_hash, nickname(uq), coins, avatar_hair/eyes/skin/top/bottom/shoes/hat, streak_current, streak_longest, last_streak_date, fcm_token, deleted_at, created_at | 탈퇴 시 익명화 보존 |
+| user_auth_providers | id, user_id, provider(GOOGLE/KAKAO), provider_user_id, created_at | uq (provider, provider_user_id) |
+| users | id, email(uq, nullable), password_hash(nullable), nickname(uq), coins, avatar_hair/eyes/skin/top/bottom/shoes/hat, streak_current, streak_longest, last_streak_date, fcm_token, deleted_at, created_at | 탈퇴 시 익명화 보존 |
 | refresh_tokens | id, user_id, token_hash, expires_at | 로그아웃 시 삭제 |
 | rooms | id, name, description, is_public, invite_code(uq), owner_id, max_members, thumbnail_url, created_at | |
 | room_members | room_id, user_id, role(OWNER/MEMBER), joined_at | PK (room_id, user_id) |
@@ -1029,6 +1050,7 @@ users ──< room_members >── rooms ──< missions ──< proofs ──<
 | 23 | 연속 달성 보너스 | 7일마다 +100 | 3일마다 +30 / 없음 | 7 |
 | 24 | 영상 5초 검증 위치 | 클라이언트(서버는 용량 10MB) | 서버에서 길이 검사 | 6.1 |
 | 25 | 대상 미지정 멤버 미션의 제출 가능자 | 생성자 제외 전원 | 생성자 포함 전원 | 5.3 |
+| 26 | 같은 이메일의 기존 계정이 있을 때 소셜 로그인 | 별도 계정 생성(이메일 비움) | 자동 연결 / 로그인 거부 후 안내 | 2.5 |
 
 ---
 
@@ -1038,5 +1060,6 @@ users ──< room_members >── rooms ──< missions ──< proofs ──<
 |---|---|---|
 | v0.1 | 2026-11-05 | 초안 작성 |
 | v0.1.1 | 2026-11-08 | 공개 룸 목록 기본 정렬을 인기 점수로 변경, 점수 계산 규칙 추가 (4.1) |
+| v0.3.1 | 2026-11-16 | 소셜 로그인 2.5 추가(Google·Kakao ID 토큰 검증, user_auth_providers), 소셜 전용 계정 규칙, 미결정 #26 |
 | v0.3 | 2026-11-16 | 프론트 계획(11/16)과 합의: MEMBER 미션 승인자를 생성자로, 대상 멤버 지정(assigneeUserId), APP 미션 보상을 코인으로 통일, 연속 달성 보너스, 영상 5초·10MB, 아바타 7슬롯(hair/eyes/skin/top/bottom/shoes/hat)과 아이템 카테고리·GLB modelUrl·기본 아이템, 구매 중복 방지, 가구 rotation, 미결정 #22~25 |
 | v0.2 | 2026-11-08 | Manyfast 기능명세와 동기화: 토큰 유효기간 30분/7일, 비밀번호 변경·회원 탈퇴(3.5~3.6), 멤버 내보내기·방장 위임(4.12~4.13), 초대코드 재발급 무효화, 룸 수정 인원 제한, 인증 삭제 상세(6.8), 영상·리액션 후순위 표기, 미결정 사항 12장 신설 |

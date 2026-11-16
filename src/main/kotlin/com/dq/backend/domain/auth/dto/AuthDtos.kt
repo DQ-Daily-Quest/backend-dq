@@ -15,7 +15,7 @@ data class SignupRequest(
     val nickname: String,
 )
 
-data class SignupResponse(val userId: Long, val email: String, val nickname: String) {
+data class SignupResponse(val userId: Long, val email: String?, val nickname: String) {
     companion object {
         fun from(user: User) = SignupResponse(user.id, user.email, user.nickname)
     }
@@ -33,7 +33,12 @@ data class TokenResponse(
     val refreshToken: String,
     val expiresIn: Long,
     val user: UserSummary,
+    /** 소셜 로그인으로 계정이 방금 만들어졌는지 (api.md 2.5) */
+    val isNewUser: Boolean = false,
 )
+
+/** POST /auth/oauth/{provider} (api.md 2.5) */
+data class OAuthLoginRequest(@field:NotBlank val idToken: String)
 
 data class UserSummary(val userId: Long, val nickname: String, val avatarUrl: String?, val coins: Int) {
     companion object {

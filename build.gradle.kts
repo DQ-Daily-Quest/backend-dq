@@ -37,6 +37,9 @@ dependencies {
     // API 문서 (Swagger UI: /swagger-ui.html)
     implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:$springdocVersion")
 
+    // 소셜 로그인 ID 토큰 검증 (Google / Kakao OIDC, JWKS)
+    implementation("org.springframework.security:spring-security-oauth2-jose")
+
     // JWT
     implementation("io.jsonwebtoken:jjwt-api:$jjwtVersion")
     runtimeOnly("io.jsonwebtoken:jjwt-impl:$jjwtVersion")

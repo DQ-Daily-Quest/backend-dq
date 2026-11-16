@@ -36,6 +36,13 @@ dq:
   upload:
     dir: ${UPLOAD_DIR:./uploads}
     base-url: ${UPLOAD_BASE_URL:http://localhost:8080/files}
+  oauth:
+    google:
+      # 서버 검증용 웹 클라이언트 ID (Google Cloud 프로젝트 dq-daily-quest). 공개 값.
+      client-id: ${GOOGLE_CLIENT_ID:80867253883-vj1smdfvoujpq6tum04qkl7ttvhqsnp8.apps.googleusercontent.com}
+    kakao:
+      # ID 토큰 aud 로 허용할 앱 키: REST API 키, 네이티브 앱 키(Android SDK 발급 토큰)
+      audiences: ${KAKAO_AUDIENCES:32ebf3fbd22fe1ce85dc75790e575819,8c34a262542397beaa7a41d272118195}
 
 springdoc:
   swagger-ui:
