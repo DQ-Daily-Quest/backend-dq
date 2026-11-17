@@ -1,0 +1,48 @@
+package com.dq.backend.global.storage
+
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Configuration
+import org.springframework.stereotype.Service
+import software.amazon.awssdk.core.sync.RequestBody
+import software.amazon.awssdk.regions.Region
+import software.amazon.awssdk.services.s3.S3Client
+import software.amazon.awssdk.services.s3.model.PutObjectRequest
+
+/**
+ * S3 저장 (dq.upload.type=s3). 자격 증명은 SDK 기본 체인(EC2 인스턴스 역할 → 환경변수 → ~/.aws) 을 쓴다.
+ * 공개 URL 은 dq.upload.base-url + key. 버킷은 해당 접두사에 공개 읽기 정책을 두거나 CloudFront 를 앞에 둔다.
+ */
+@Service
+@ConditionalOnProperty(prefix = "dq.upload", name = ["type"], havingValue = "s3")
+class S3StorageService(private val props: UploadProperties, private val s3: S3Client) : StorageService {
+
+    init {
+        require(props.s3.bucket.isNotBlank()) { "dq.upload.s3.bucket (S3_BUCKET) 이 비어 있습니다." }
+    }
+
+    override fun store(key: String, bytes: ByteArray, contentType: String): String {
+        val objectKey = objectKey(key)
+        val request = PutObjectRequest.builder()
+            .bucket(props.s3.bucket)
+            .key(objectKey)
+            .contentType(contentType)
+            .cacheControl("public, max-age=31536000, immutable")
+            .build()
+        s3.putObject(request, RequestBody.fromBytes(bytes))
+        return "${props.baseUrl.trimEnd('/')}/$objectKey"
+    }
+
+    private fun objectKey(key: String): String {
+        val prefix = props.s3.prefix.trim('/')
+        return if (prefix.isEmpty()) key else "$prefix/$key"
+    }
+}
+
+@Configuration
+@ConditionalOnProperty(prefix = "dq.upload", name = ["type"], havingValue = "s3")
+class S3ClientConfig {
+    @Bean
+    fun s3Client(props: UploadProperties): S3Client =
+        S3Client.builder().region(Region.of(props.s3.region)).build()
+}
