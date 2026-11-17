@@ -1,0 +1,143 @@
+# 배포 가이드 (AWS, EC2 1대)
+
+목표 구성: **EC2 1대**에 Docker Compose 로 `Caddy(HTTPS) → Spring app → PostgreSQL` 을 띄우고, 업로드 파일은 **S3** 에 저장한다.
+AWS Free 플랜 크레딧(100~200달러, 가입 후 6개월) 안에서 월 20달러 이하로 운영하는 것을 전제로 한다.
+
+```
+인터넷 ──443──▶ Caddy ──8080──▶ app(Spring, prod 프로필) ──5432──▶ postgres
+                                  └──────────────────────────▶ S3 (업로드 파일)
+```
+
+## 0. 코드 쪽에 이미 준비된 것
+
+| 파일 | 역할 |
+|---|---|
+| `Dockerfile` | 2단계 빌드(JDK 17 → JRE), 비루트 실행 |
+| `deploy/compose.prod.yaml` | caddy / app / postgres 3개 컨테이너 |
+| `deploy/Caddyfile` | `DOMAIN` 으로 Let's Encrypt 자동 발급 |
+| `deploy/.env.example` | 운영 환경변수 템플릿 (`.env` 로 복사해 사용, 커밋 금지) |
+| `deploy/backup.sh` | 매일 `pg_dump` → S3 `backups/` 업로드, 30일 보관 |
+| `.github/workflows/ci.yml` | PR·main 푸시 시 테스트 |
+| `.github/workflows/deploy.yml` | main 병합 시 이미지 빌드 → GHCR 푸시 → EC2 SSH 로 재기동 |
+| `application.yml` prod 프로필 | 비밀값 환경변수 필수, Swagger 기본 OFF, 프록시 헤더 신뢰 |
+| `S3StorageService` | `UPLOAD_TYPE=s3` 이면 S3 에 저장 (자격 증명은 EC2 인스턴스 역할) |
+
+## 1. AWS 콘솔에서 만들 것 (순서대로)
+
+리전은 항상 **아시아 태평양 (서울) ap-northeast-2** 인지 확인한다.
+
+### 1-1. 루트 MFA (배포 전 필수)
+우측 상단 계정 → **보안 자격 증명** → MFA 디바이스 할당 → 인증 관리자 앱.
+
+### 1-2. 예산 알림 (Budgets)
+Billing → Budgets → 템플릿 "제로 지출 예산" 또는 월 20달러 예산, 알림 메일 등록. (Free 플랜 크레딧 +20달러 활동)
+
+### 1-3. S3 버킷
+- S3 → 버킷 만들기. 이름 예: `dq-uploads-prod` (전 세계 유일해야 하므로 겹치면 뒤에 숫자).
+- 리전 서울. **퍼블릭 액세스 차단 설정**에서 "모든 퍼블릭 액세스 차단" 을 **해제** (업로드 파일을 앱이 URL 로 바로 읽기 때문).
+- 만든 뒤 **권한 → 버킷 정책** 에 아래를 넣는다 (`backups/` 는 공개되지 않는다).
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Sid": "PublicReadUploads",
+    "Effect": "Allow",
+    "Principal": "*",
+    "Action": "s3:GetObject",
+    "Resource": [
+      "arn:aws:s3:::dq-uploads-prod/proofs/*",
+      "arn:aws:s3:::dq-uploads-prod/rooms/*",
+      "arn:aws:s3:::dq-uploads-prod/items/*"
+    ]
+  }]
+}
+```
+
+### 1-4. EC2 용 IAM 역할
+- IAM → 역할 → 역할 만들기 → 신뢰할 수 있는 엔터티 **AWS 서비스 / EC2**.
+- 권한은 인라인 정책으로 버킷 하나만 허용:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    { "Effect": "Allow", "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"], "Resource": "arn:aws:s3:::dq-uploads-prod/*" },
+    { "Effect": "Allow", "Action": ["s3:ListBucket"], "Resource": "arn:aws:s3:::dq-uploads-prod" }
+  ]
+}
+```
+- 역할 이름 예: `dq-ec2-role`. 이 역할을 쓰면 서버에 액세스 키를 둘 필요가 없다.
+
+### 1-5. EC2 인스턴스
+- EC2 → 인스턴스 시작.
+  - 이름 `dq-api`
+  - AMI: **Ubuntu Server 24.04 LTS (arm64)**
+  - 인스턴스 유형: **t4g.small** (2 vCPU, 2GB). Free 플랜 크레딧으로 월 약 15달러.
+  - 키 페어: 새로 생성(`dq-api-key`, .pem 다운로드 → 잃어버리면 접속 불가, 안전한 곳 보관)
+  - 네트워크: 보안 그룹 새로 생성. 인바운드 **SSH 22 (내 IP)**, **HTTP 80 (0.0.0.0/0)**, **HTTPS 443 (0.0.0.0/0)**
+  - 스토리지: 20GB gp3
+  - 고급 세부 정보 → **IAM 인스턴스 프로파일**: `dq-ec2-role`
+- 시작 후 **탄력적 IP** 를 하나 할당해서 인스턴스에 연결한다 (재부팅해도 IP 유지. 연결된 상태면 무료).
+
+### 1-6. 도메인
+- 도메인이 있으면 A 레코드를 탄력적 IP 로.
+- 없으면 임시로 `sslip.io` 를 쓴다: IP 가 `3.35.1.2` 이면 `DOMAIN=3-35-1-2.sslip.io`. Let's Encrypt 인증서가 정상 발급된다.
+
+## 2. 서버 초기 설정 (SSH 접속 후 1회)
+
+```bash
+ssh -i dq-api-key.pem ubuntu@<탄력적 IP>
+
+# Docker 설치
+curl -fsSL https://get.docker.com | sudo sh
+sudo usermod -aG docker ubuntu && newgrp docker
+
+# AWS CLI (백업 스크립트용)
+sudo apt-get update && sudo apt-get install -y unzip
+curl "https://awscli.amazonaws.com/awscli-exe-linux-aarch64.zip" -o awscliv2.zip && unzip -q awscliv2.zip && sudo ./aws/install
+
+# 배포 파일 받기 (deploy 폴더만 쓴다)
+git clone https://github.com/DQ-Daily-Quest/backend-dq.git ~/backend-dq
+cd ~/backend-dq/deploy
+cp .env.example .env
+nano .env        # DOMAIN, POSTGRES_PASSWORD, JWT_SECRET(openssl rand -base64 48), S3_BUCKET, UPLOAD_BASE_URL 채우기
+
+# GHCR 이미지 받기 (공개 패키지면 로그인 불필요)
+docker compose -f compose.prod.yaml up -d
+docker compose -f compose.prod.yaml logs -f app     # "Started BackendDqApplication" 확인
+
+# 백업 cron (KST 03:00)
+(crontab -l 2>/dev/null; echo "0 18 * * * /home/ubuntu/backend-dq/deploy/backup.sh >> /home/ubuntu/backup.log 2>&1") | crontab -
+```
+
+확인: `curl https://<DOMAIN>/api/v1/health` 가 `{"status":"UP"}` 이면 끝.
+
+## 3. GitHub 쪽 설정 (자동 배포)
+
+저장소 **Settings → Secrets and variables → Actions**
+- Variables: `EC2_HOST` = 탄력적 IP, `EC2_USER` = `ubuntu`
+- Secrets: `EC2_SSH_KEY` = `dq-api-key.pem` 파일 내용 전체
+
+**Settings → Packages** 에서 `backend-dq` 패키지를 **Public** 으로 바꾸면 서버에서 로그인 없이 pull 된다.
+이후 main 에 병합될 때마다 자동으로 이미지가 올라가고 서버가 재기동된다. 수동 실행은 Actions → Deploy → Run workflow.
+
+## 4. 운영 중 자주 쓰는 명령
+
+```bash
+cd ~/backend-dq/deploy
+docker compose -f compose.prod.yaml ps                 # 상태
+docker compose -f compose.prod.yaml logs -f app        # 앱 로그
+docker compose -f compose.prod.yaml pull app && docker compose -f compose.prod.yaml up -d   # 수동 업데이트
+docker compose -f compose.prod.yaml exec postgres psql -U dq dq                            # DB 접속
+./backup.sh                                            # 즉시 백업
+```
+
+## 5. 비용·보안 체크리스트
+
+- [ ] 루트 MFA, Budgets 알림
+- [ ] 보안 그룹 SSH 는 내 IP 만
+- [ ] `.env` 는 서버에만, 커밋 금지. `JWT_SECRET` 은 로컬 기본값과 다르게
+- [ ] Swagger 는 `SWAGGER_ENABLED=false` (프론트가 볼 땐 잠깐 true 로 켰다가 끈다)
+- [ ] Free 플랜 만료일(가입 후 6개월) 전에 유료 전환 여부 결정
+- [ ] 월 1회 백업 파일로 복구 테스트: `gunzip -c dq-xxx.sql.gz | docker compose -f compose.prod.yaml exec -T postgres psql -U dq dq`

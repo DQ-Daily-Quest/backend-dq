@@ -34,8 +34,13 @@ dq:
     access-token-expiry-seconds: 1800       # 30분
     refresh-token-expiry-seconds: 604800    # 7일
   upload:
+    type: ${UPLOAD_TYPE:local}                 # local | s3
     dir: ${UPLOAD_DIR:./uploads}
     base-url: ${UPLOAD_BASE_URL:http://localhost:8080/files}
+    s3:
+      bucket: ${S3_BUCKET:}
+      region: ${AWS_REGION:ap-northeast-2}
+      prefix: ${S3_PREFIX:}
   oauth:
     google:
       # 서버 검증용 웹 클라이언트 ID (Google Cloud 프로젝트 dq-daily-quest). 공개 값.
@@ -73,7 +78,38 @@ logging:
     com.dq.backend: DEBUG
 
 ---
+# 운영 프로필: 비밀값은 환경변수로만 받는다 (기본값 없음 → 빠지면 기동 실패).
+# 필수: DB_URL DB_USERNAME DB_PASSWORD JWT_SECRET UPLOAD_BASE_URL (+ UPLOAD_TYPE=s3 이면 S3_BUCKET)
 spring:
   config:
     activate:
       on-profile: prod
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+  jpa:
+    show-sql: false
+
+server:
+  # 리버스 프록시(Caddy/nginx) 뒤에서 X-Forwarded-* 헤더를 신뢰해 https 스킴·클라이언트 IP 를 복원
+  forward-headers-strategy: framework
+  shutdown: graceful
+
+dq:
+  jwt:
+    secret: ${JWT_SECRET}
+  upload:
+    base-url: ${UPLOAD_BASE_URL}
+
+# 운영에서는 Swagger 를 기본 비활성화. 필요할 때만 SWAGGER_ENABLED=true 로 켠다.
+springdoc:
+  api-docs:
+    enabled: ${SWAGGER_ENABLED:false}
+  swagger-ui:
+    enabled: ${SWAGGER_ENABLED:false}
+
+logging:
+  level:
+    root: INFO
+    com.dq.backend: INFO
