@@ -20,3 +20,6 @@ application-local.yml
 # Logs / uploads
 *.log
 uploads/
+
+# 서버 비밀 파일 (Firebase 서비스 계정 등)
+deploy/secrets/

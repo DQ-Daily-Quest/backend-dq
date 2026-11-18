@@ -61,6 +61,7 @@ class FcmConfig {
         val app = FirebaseApp.getApps().firstOrNull() ?: FileInputStream(path).use { stream ->
             FirebaseApp.initializeApp(FirebaseOptions.builder().setCredentials(GoogleCredentials.fromStream(stream)).build())
         }
+        LoggerFactory.getLogger(FcmConfig::class.java).info("FCM 푸시 활성화 (credentials={})", path)
         return FirebaseMessaging.getInstance(app)
     }
 
