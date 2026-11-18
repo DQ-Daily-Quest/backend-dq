@@ -4,7 +4,10 @@ import com.dq.backend.domain.user.entity.User
 import jakarta.persistence.LockModeType
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Lock
+import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
+import org.springframework.transaction.annotation.Propagation
+import org.springframework.transaction.annotation.Transactional
 
 interface UserRepository : JpaRepository<User, Long> {
     fun findByEmail(email: String): User?
@@ -16,4 +19,14 @@ interface UserRepository : JpaRepository<User, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from User u where u.id = :id")
     fun findByIdForUpdate(id: Long): User?
+
+    /** 푸시 대상 토큰 (등록된 사용자만) */
+    @Query("select u.fcmToken from User u where u.id in :userIds and u.fcmToken is not null")
+    fun findFcmTokens(userIds: Collection<Long>): List<String>
+
+    /** 만료·무효 토큰 정리. 커밋 이후(afterCommit) 콜백에서 불리므로 자체 트랜잭션으로 실행한다. */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Modifying(clearAutomatically = true)
+    @Query("update User u set u.fcmToken = null where u.fcmToken in :tokens")
+    fun clearFcmTokens(tokens: Collection<String>): Int
 }

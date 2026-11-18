@@ -2,6 +2,8 @@ package com.dq.backend.domain.proof.service
 
 import com.dq.backend.domain.mission.entity.Mission
 import com.dq.backend.domain.mission.repository.MissionRepository
+import com.dq.backend.domain.notification.entity.NotificationType
+import com.dq.backend.domain.notification.service.NotificationService
 import com.dq.backend.domain.proof.dto.ApprovalResponse
 import com.dq.backend.domain.proof.dto.FeedItemResponse
 import com.dq.backend.domain.proof.dto.FeedMissionBrief
@@ -58,6 +60,7 @@ class ProofService(
     private val roomMemberRepository: RoomMemberRepository,
     private val userRepository: UserRepository,
     private val rewardService: RewardService,
+    private val notificationService: NotificationService,
 ) {
     companion object {
         /** 허용 이모지 (api.md 6.5, 12장 #21 기본안) */
@@ -103,7 +106,15 @@ class ProofService(
         // 멤버가 혼자인 룸의 APP 미션은 제출 즉시 자동 승인 (12장 #16 기본안)
         if (mission.isApp() && roomMemberRepository.countByIdRoomId(mission.roomId) <= 1) {
             proof.finalize(ProofStatus.APPROVED)
-            rewardService.grantForApprovedProof(userId, mission, proof.id)
+            val reward = rewardService.grantForApprovedProof(userId, mission, proof.id)
+            notifyFinalized(proof, mission, reward)
+        } else {
+            // 9장: 인증 제출 → 승인자에게 (MEMBER 미션은 생성자, APP 미션은 제출자 제외 룸 전체)
+            val approvers = if (mission.isMember()) listOfNotNull(mission.createdBy)
+            else roomMemberRepository.findAllByIdRoomIdOrderByJoinedAtAsc(mission.roomId).map { it.id.userId }.filter { it != userId }
+            val submitter = userRepository.findByIdOrNull(userId)?.nickname ?: "멤버"
+            notificationService.notify(approvers, NotificationType.PROOF_SUBMITTED, "${submitter}님의 인증을 확인해 주세요", mission.content,
+                NotificationService.Refs(roomId = mission.roomId, missionId = mission.id, proofId = proof.id))
         }
         return toResponse(proof, userId)
     }
@@ -158,8 +169,12 @@ class ProofService(
             approved >= required -> {
                 proof.finalize(ProofStatus.APPROVED)
                 reward = rewardService.grantForApprovedProof(proof.userId, mission, proof.id) // 같은 트랜잭션, 1회
+                notifyFinalized(proof, mission, reward)
             }
-            rejected >= required -> proof.finalize(ProofStatus.REJECTED)
+            rejected >= required -> {
+                proof.finalize(ProofStatus.REJECTED)
+                notifyFinalized(proof, mission, null)
+            }
         }
         return VoteResponse(
             proofId = proof.id,
@@ -218,6 +233,17 @@ class ProofService(
     }
 
     // ---------- 내부 ----------
+
+    /** 9장: 승인·거절 확정 → 제출자에게 */
+    private fun notifyFinalized(proof: Proof, mission: Mission, reward: com.dq.backend.domain.mission.dto.RewardResponse?) {
+        val refs = NotificationService.Refs(roomId = mission.roomId, missionId = mission.id, proofId = proof.id)
+        if (proof.status == ProofStatus.APPROVED) {
+            val coins = (reward?.amount ?: 0) + (reward?.streakBonus ?: 0)
+            notificationService.notify(listOf(proof.userId), NotificationType.PROOF_APPROVED, "미션 완료! 보상이 지급됐어요", "${mission.content} · +${coins}코인", refs)
+        } else {
+            notificationService.notify(listOf(proof.userId), NotificationType.PROOF_REJECTED, "인증이 반려됐어요", mission.content, refs)
+        }
+    }
 
     private fun getProof(proofId: Long): Proof =
         proofRepository.findByIdOrNull(proofId) ?: throw NotFoundException(ErrorCode.PROOF_NOT_FOUND)
