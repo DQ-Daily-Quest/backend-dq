@@ -1,5 +1,6 @@
 package com.dq.backend.global.security
 
+import com.dq.backend.domain.user.repository.UserRepository
 import jakarta.servlet.FilterChain
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
@@ -14,9 +15,13 @@ import org.springframework.web.filter.OncePerRequestFilter
  * `Authorization: Bearer {accessToken}` 헤더를 읽어 SecurityContext에 userId(Long)를 principal로 넣는다.
  * 토큰이 없으면 통과(공개 경로는 SecurityConfig가 허용, 보호 경로는 401).
  * 토큰이 만료됐으면 즉시 401 TOKEN_EXPIRED 를 내려 클라이언트가 refresh 하도록 한다.
+ * 탈퇴한 사용자의 (아직 유효한) 토큰은 401 UNAUTHORIZED — 앱이 로그인 화면으로 보내도록.
  */
 @Component
-class JwtAuthenticationFilter(private val jwtProvider: JwtProvider) : OncePerRequestFilter() {
+class JwtAuthenticationFilter(
+    private val jwtProvider: JwtProvider,
+    private val userRepository: UserRepository,
+) : OncePerRequestFilter() {
 
     override fun doFilterInternal(request: HttpServletRequest, response: HttpServletResponse, chain: FilterChain) {
         val token = resolveToken(request)
@@ -26,6 +31,10 @@ class JwtAuthenticationFilter(private val jwtProvider: JwtProvider) : OncePerReq
         }
         when (val result = jwtProvider.parse(token)) {
             is JwtProvider.ParseResult.Valid -> {
+                if (!userRepository.existsByIdAndDeletedAtIsNull(result.userId)) {
+                    writeUnauthorized(response, "UNAUTHORIZED", "인증이 필요합니다.")
+                    return
+                }
                 val auth = UsernamePasswordAuthenticationToken(
                     result.userId,
                     null,
