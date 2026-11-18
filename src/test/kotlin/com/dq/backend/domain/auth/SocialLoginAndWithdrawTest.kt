@@ -116,7 +116,8 @@ class SocialLoginAndWithdrawTest {
         mockMvc.get("/api/v1/rooms/$roomId/members") { header("Authorization", "Bearer $member") }
             .andExpect { status { isOk() }; jsonPath("$.length()") { value(1) } }
         // 탈퇴한 사용자의 공개 프로필은 404
-        mockMvc.get("/api/v1/users/me") { header("Authorization", "Bearer $owner") }.andExpect { status { isNotFound() } }
+        // 탈퇴 후에는 아직 만료되지 않은 access 토큰도 401 — 앱이 로그인 화면으로 보내도록
+        mockMvc.get("/api/v1/users/me") { header("Authorization", "Bearer $owner") }.andExpect { status { isUnauthorized() } }
     }
 
     @Test
@@ -125,7 +126,7 @@ class SocialLoginAndWithdrawTest {
         val first = parse(oauth("kakao", "fake:kakao:kbye$n:바이:-").andReturn().response.contentAsString)
         val tok = first.get("accessToken").asString()
         mockMvc.delete("/api/v1/users/me") { header("Authorization", "Bearer $tok") }.andExpect { status { isNoContent() } }
-        mockMvc.get("/api/v1/users/me") { header("Authorization", "Bearer $tok") }.andExpect { status { isNotFound() } }
+        mockMvc.get("/api/v1/users/me") { header("Authorization", "Bearer $tok") }.andExpect { status { isUnauthorized() } }
         // 탈퇴 후 같은 카카오 계정으로 다시 로그인하면 새 계정이 만들어진다 (이전 기록은 익명화 보존)
         val again = parse(oauth("kakao", "fake:kakao:kbye$n:바이:-").andExpect { status { isOk() }; jsonPath("$.isNewUser") { value(true) } }.andReturn().response.contentAsString)
         assertNotEquals(first.get("user").get("userId").asLong(), again.get("user").get("userId").asLong())

@@ -15,6 +15,9 @@ interface UserRepository : JpaRepository<User, Long> {
     fun existsByNickname(nickname: String): Boolean
     fun existsByNicknameAndIdNot(nickname: String, id: Long): Boolean
 
+    /** 인증 필터용: 살아 있는(탈퇴하지 않은) 사용자인지 */
+    fun existsByIdAndDeletedAtIsNull(id: Long): Boolean
+
     /** 코인 증감·구매 시 사용자 행 잠금 */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from User u where u.id = :id")
