@@ -11,6 +11,10 @@ REGION=ap-northeast-2
 REPO_NAME=backend-dq
 GITHUB_ORG=DQ-Daily-Quest
 GITHUB_REPO=backend-dq
+# GitHub 는 이 저장소에 "불변 subject" 를 쓴다: sub = repo:<org>@<orgId>/<repo>@<repoId>:ref:...
+# 확인: gh api /repos/$GITHUB_ORG/$GITHUB_REPO/actions/oidc/customization/sub  (sub_claim_prefix)
+GITHUB_ORG_ID=351916964
+GITHUB_REPO_ID=1449890006
 EC2_ROLE=dq-ec2-role
 INSTANCE_ID=i-0d7dae37ddb13bcd9
 DEPLOY_ROLE=dq-github-deploy
@@ -44,7 +48,7 @@ TRUST=$(cat <<JSON
     "Action": "sts:AssumeRoleWithWebIdentity",
     "Condition": {
       "StringEquals": {"token.actions.githubusercontent.com:aud": "sts.amazonaws.com"},
-      "StringLike": {"token.actions.githubusercontent.com:sub": "repo:$GITHUB_ORG/$GITHUB_REPO:ref:refs/heads/main"}
+      "StringLike": {"token.actions.githubusercontent.com:sub": "repo:$GITHUB_ORG@$GITHUB_ORG_ID/$GITHUB_REPO@$GITHUB_REPO_ID:ref:refs/heads/main"}
     }
   }]
 }
