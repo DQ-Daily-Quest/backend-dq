@@ -146,6 +146,7 @@ docker compose -f compose.prod.yaml exec postgres psql -U dq dq                 
 - [ ] 보안 그룹 SSH 는 내 IP 만 (SSM 세션이 되면 22 번은 닫아도 됨: 콘솔 → 인스턴스 → 연결 → Session Manager)
 - [ ] `.env` 는 서버에만, 커밋 금지. `JWT_SECRET` 은 로컬 기본값과 다르게
 - [ ] Swagger 는 `SWAGGER_ENABLED=false` (프론트가 볼 땐 잠깐 true 로 켰다가 끈다)
+- [ ] 푸시: Firebase 서비스 계정 JSON 을 `deploy/secrets/firebase.json`(600) 에 두고 `.env` 에 `FCM_CREDENTIALS_PATH=/app/secrets/firebase.json`. 기동 로그에 `FCM 푸시 활성화` 가 찍히면 정상
 - [ ] GHCR 패키지는 쓰지 않음: 조직 설정 Packages → Container creation 의 Public 허용은 다시 끈다
 - [ ] Free 플랜 만료일(가입 후 6개월) 전에 유료 전환 여부 결정
 - [ ] 월 1회 백업 파일로 복구 테스트: `gunzip -c dq-xxx.sql.gz | docker compose -f compose.prod.yaml exec -T postgres psql -U dq dq`
