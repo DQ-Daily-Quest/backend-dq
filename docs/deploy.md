@@ -1,6 +1,7 @@
 # 배포 가이드 (AWS, EC2 1대)
 
 목표 구성: **EC2 1대**에 Docker Compose 로 `Caddy(HTTPS) → Spring app → PostgreSQL` 을 띄우고, 업로드 파일은 **S3** 에 저장한다.
+이미지는 **ECR(비공개)** 에 두고, GitHub Actions 는 **OIDC 임시 자격 증명**으로 ECR 푸시 → **SSM** 으로 서버 갱신을 호출한다. GitHub 에 SSH 키나 AWS 액세스 키를 저장하지 않는다.
 AWS Free 플랜 크레딧(100~200달러, 가입 후 6개월) 안에서 월 20달러 이하로 운영하는 것을 전제로 한다.
 
 ```
@@ -18,7 +19,9 @@ AWS Free 플랜 크레딧(100~200달러, 가입 후 6개월) 안에서 월 20달
 | `deploy/.env.example` | 운영 환경변수 템플릿 (`.env` 로 복사해 사용, 커밋 금지) |
 | `deploy/backup.sh` | 매일 `pg_dump` → S3 `backups/` 업로드, 30일 보관 |
 | `.github/workflows/ci.yml` | PR·main 푸시 시 테스트 |
-| `.github/workflows/deploy.yml` | main 병합 시 이미지 빌드 → GHCR 푸시 → EC2 SSH 로 재기동 |
+| `.github/workflows/deploy.yml` | main 병합 시 멀티아키 이미지 빌드 → ECR 푸시 → SSM 으로 `update.sh` 실행 |
+| `deploy/update.sh` | 서버에서 ECR 로그인 → pull → up → 헬스 확인 (수동 실행도 가능) |
+| `deploy/aws-bootstrap.sh` | CloudShell 에서 1회: ECR 저장소, GitHub OIDC 공급자·배포 역할, EC2 역할에 SSM/ECR 권한 |
 | `application.yml` prod 프로필 | 비밀값 환경변수 필수, Swagger 기본 OFF, 프록시 헤더 신뢰 |
 | `S3StorageService` | `UPLOAD_TYPE=s3` 이면 S3 에 저장 (자격 증명은 EC2 인스턴스 역할) |
 
@@ -80,6 +83,10 @@ Billing → Budgets → 템플릿 "제로 지출 예산" 또는 월 20달러 예
   - 고급 세부 정보 → **IAM 인스턴스 프로파일**: `dq-ec2-role`
 - 시작 후 **탄력적 IP** 를 하나 할당해서 인스턴스에 연결한다 (재부팅해도 IP 유지. 연결된 상태면 무료).
 
+### 1-5b. ECR·OIDC·SSM 권한 (CloudShell 1회)
+콘솔 좌하단 **CloudShell** 을 열고 `deploy/aws-bootstrap.sh` 내용을 붙여 넣어 실행한다. 출력되는 `AWS_ACCOUNT_ID`, `ECR_IMAGE`, `AWS_DEPLOY_ROLE_ARN` 을 3장에서 쓴다.
+스크립트는 멱등이라 다시 실행해도 안전하다. 인스턴스 ID 가 바뀌면 스크립트 상단 `INSTANCE_ID` 를 고친다.
+
 ### 1-6. 도메인
 - 도메인이 있으면 A 레코드를 탄력적 IP 로.
 - 없으면 임시로 `sslip.io` 를 쓴다: IP 가 `3.35.1.2` 이면 `DOMAIN=3-35-1-2.sslip.io`. Let's Encrypt 인증서가 정상 발급된다.
@@ -101,11 +108,10 @@ curl "https://awscli.amazonaws.com/awscli-exe-linux-aarch64.zip" -o awscliv2.zip
 git clone https://github.com/DQ-Daily-Quest/backend-dq.git ~/backend-dq
 cd ~/backend-dq/deploy
 cp .env.example .env
-nano .env        # DOMAIN, POSTGRES_PASSWORD, JWT_SECRET(openssl rand -base64 48), S3_BUCKET, UPLOAD_BASE_URL 채우기
+nano .env        # DOMAIN, APP_IMAGE(ECR_IMAGE 값), POSTGRES_PASSWORD, JWT_SECRET(openssl rand -base64 48), S3_BUCKET, UPLOAD_BASE_URL 채우기
 
-# GHCR 이미지 받기 (공개 패키지면 로그인 불필요)
-docker compose -f compose.prod.yaml up -d
-docker compose -f compose.prod.yaml logs -f app     # "Started BackendDqApplication" 확인
+# 첫 기동 (ECR 로그인 → pull → up → 헬스 확인까지 자동)
+./update.sh
 
 # 백업 cron (KST 03:00)
 (crontab -l 2>/dev/null; echo "0 18 * * * /home/ubuntu/backend-dq/deploy/backup.sh >> /home/ubuntu/backup.log 2>&1") | crontab -
@@ -115,12 +121,13 @@ docker compose -f compose.prod.yaml logs -f app     # "Started BackendDqApplicat
 
 ## 3. GitHub 쪽 설정 (자동 배포)
 
-저장소 **Settings → Secrets and variables → Actions**
-- Variables: `EC2_HOST` = 탄력적 IP, `EC2_USER` = `ubuntu`
-- Secrets: `EC2_SSH_KEY` = `dq-api-key.pem` 파일 내용 전체
+저장소 **Settings → Secrets and variables → Actions → Variables** 에 세 개만 넣는다. Secrets 는 없다.
+- `AWS_ACCOUNT_ID` = bootstrap 출력값 (12자리)
+- `AWS_DEPLOY_ROLE_ARN` = `arn:aws:iam::<ACCOUNT_ID>:role/dq-github-deploy`
+- `EC2_INSTANCE_ID` = `i-...` (비우면 이미지 빌드·푸시만 하고 서버 갱신은 건너뜀)
 
-**Settings → Packages** 에서 `backend-dq` 패키지를 **Public** 으로 바꾸면 서버에서 로그인 없이 pull 된다.
-이후 main 에 병합될 때마다 자동으로 이미지가 올라가고 서버가 재기동된다. 수동 실행은 Actions → Deploy → Run workflow.
+이후 main 에 병합될 때마다 ECR 에 이미지가 올라가고 SSM 이 서버에서 `update.sh` 를 실행한다. 수동 실행은 Actions → Deploy → Run workflow.
+배포 역할은 `repo:DQ-Daily-Quest/backend-dq:ref:refs/heads/main` 토큰만 맡을 수 있어 다른 브랜치·포크에서는 동작하지 않는다.
 
 ## 4. 운영 중 자주 쓰는 명령
 
@@ -128,7 +135,7 @@ docker compose -f compose.prod.yaml logs -f app     # "Started BackendDqApplicat
 cd ~/backend-dq/deploy
 docker compose -f compose.prod.yaml ps                 # 상태
 docker compose -f compose.prod.yaml logs -f app        # 앱 로그
-docker compose -f compose.prod.yaml pull app && docker compose -f compose.prod.yaml up -d   # 수동 업데이트
+./update.sh                                            # 수동 업데이트 (ECR 로그인 포함)
 docker compose -f compose.prod.yaml exec postgres psql -U dq dq                            # DB 접속
 ./backup.sh                                            # 즉시 백업
 ```
@@ -136,8 +143,9 @@ docker compose -f compose.prod.yaml exec postgres psql -U dq dq                 
 ## 5. 비용·보안 체크리스트
 
 - [ ] 루트 MFA, Budgets 알림
-- [ ] 보안 그룹 SSH 는 내 IP 만
+- [ ] 보안 그룹 SSH 는 내 IP 만 (SSM 세션이 되면 22 번은 닫아도 됨: 콘솔 → 인스턴스 → 연결 → Session Manager)
 - [ ] `.env` 는 서버에만, 커밋 금지. `JWT_SECRET` 은 로컬 기본값과 다르게
 - [ ] Swagger 는 `SWAGGER_ENABLED=false` (프론트가 볼 땐 잠깐 true 로 켰다가 끈다)
+- [ ] GHCR 패키지는 쓰지 않음: 조직 설정 Packages → Container creation 의 Public 허용은 다시 끈다
 - [ ] Free 플랜 만료일(가입 후 6개월) 전에 유료 전환 여부 결정
 - [ ] 월 1회 백업 파일로 복구 테스트: `gunzip -c dq-xxx.sql.gz | docker compose -f compose.prod.yaml exec -T postgres psql -U dq dq`

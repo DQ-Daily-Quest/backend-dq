@@ -17,7 +17,7 @@ services:
       - app
 
   app:
-    image: ${APP_IMAGE:-ghcr.io/dq-daily-quest/backend-dq:latest}
+    image: ${APP_IMAGE}
     restart: unless-stopped
     env_file: .env
     environment:

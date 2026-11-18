@@ -36,7 +36,7 @@ DB 접속 정보는 `application.yml`의 환경변수로 바꿀 수 있습니다
 - 업로드 파일은 `UPLOAD_TYPE=s3` 로 S3 에 저장합니다 (로컬 개발은 `local`, `./uploads`).
 - 운영 Swagger 는 기본 꺼져 있고 `SWAGGER_ENABLED=true` 로만 켭니다.
 - 이미지 빌드: `docker build -t backend-dq .` · 서버 구성 파일: [deploy/](deploy/) · 절차: [docs/deploy.md](docs/deploy.md)
-- `main` 에 병합되면 GitHub Actions 가 이미지를 GHCR 에 올리고 EC2 에 반영합니다 (`.github/workflows/deploy.yml`).
+- `main` 에 병합되면 GitHub Actions 가 OIDC 로 AWS 역할을 맡아 이미지를 ECR(비공개)에 올리고 SSM 으로 EC2 를 갱신합니다 (`.github/workflows/deploy.yml`). GitHub 에 저장되는 비밀값은 없습니다.
 
 ## 패키지 구조
 
