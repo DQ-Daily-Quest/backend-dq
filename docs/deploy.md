@@ -22,6 +22,7 @@ AWS Free 플랜 크레딧(100~200달러, 가입 후 6개월) 안에서 월 20달
 | `.github/workflows/deploy.yml` | main 병합 시 멀티아키 이미지 빌드 → ECR 푸시 → SSM 으로 배포 파일 전달 후 `update.sh` 실행 |
 | `deploy/update.sh` | 서버에서 ECR 로그인 → pull → up → 헬스 확인 (수동 실행도 가능) |
 | `deploy/aws-bootstrap.sh` | CloudShell 에서 1회: ECR 저장소, GitHub OIDC 공급자·배포 역할, EC2 역할에 SSM/ECR 권한 |
+| `deploy/aws-alerts.sh` | CloudShell 에서 1회: 장애 알림 (SNS 메일, Route 53 HTTPS 헬스체크 + CloudWatch 알람, EC2 상태 검사 알람) |
 | `application.yml` prod 프로필 | 비밀값 환경변수 필수, Swagger 기본 OFF, 프록시 헤더 신뢰 |
 | `S3StorageService` | `UPLOAD_TYPE=s3` 이면 S3 에 저장 (자격 증명은 EC2 인스턴스 역할) |
 
@@ -87,6 +88,12 @@ Billing → Budgets → 템플릿 "제로 지출 예산" 또는 월 20달러 예
 콘솔 좌하단 **CloudShell** 을 열고 `deploy/aws-bootstrap.sh` 내용을 붙여 넣어 실행한다. 출력되는 `AWS_ACCOUNT_ID`, `ECR_IMAGE`, `AWS_DEPLOY_ROLE_ARN` 을 3장에서 쓴다.
 스크립트는 멱등이라 다시 실행해도 안전하다. 인스턴스 ID 가 바뀌면 스크립트 상단 `INSTANCE_ID` 를 고친다.
 
+### 1-5c. 장애 알림 (CloudShell 1회)
+`bash aws-alerts.sh <이메일>` 을 실행하고 메일의 **Confirm subscription** 2통을 누른다.
+- Route 53 가 30초마다 전 세계에서 `/api/v1/health` 를 호출해 `UP` 을 확인한다 (월 약 1.5달러). 2분 연속 실패하면 `dq-api-health-DOWN` 알람 메일, 복구되면 OK 메일.
+- EC2 상태 검사 실패(하드웨어·네트워크)는 `dq-api-ec2-status-FAILED` 알람.
+- 알람 상태 확인: CloudWatch(us-east-1) → 경보. Route 53 지표는 us-east-1 에만 있어 알람도 거기 둔다.
+
 ### 1-6. 도메인
 - 도메인이 있으면 A 레코드를 탄력적 IP 로.
 - 없으면 임시로 `sslip.io` 를 쓴다: IP 가 `3.35.1.2` 이면 `DOMAIN=3-35-1-2.sslip.io`. Let's Encrypt 인증서가 정상 발급된다.
@@ -144,7 +151,7 @@ docker compose -f compose.prod.yaml exec postgres psql -U dq dq                 
 
 ## 5. 비용·보안 체크리스트
 
-- [ ] 루트 MFA, Budgets 알림
+- [ ] 루트 MFA, Budgets 알림, 장애 알림(aws-alerts.sh) 메일 구독 확인
 - [ ] 보안 그룹 SSH 는 내 IP 만 (SSM 세션이 되면 22 번은 닫아도 됨: 콘솔 → 인스턴스 → 연결 → Session Manager)
 - [ ] `.env` 는 서버에만, 커밋 금지. `JWT_SECRET` 은 로컬 기본값과 다르게
 - [ ] Swagger 는 `SWAGGER_ENABLED=false` (프론트가 볼 땐 잠깐 true 로 켰다가 끈다)
