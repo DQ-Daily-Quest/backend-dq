@@ -1,6 +1,6 @@
 name: Deploy
 
-# main 에 병합되면: 이미지 빌드 → ECR(비공개) 푸시 → SSM 으로 EC2 에 갱신 명령
+# main 에 병합되면: 이미지 빌드 → ECR(비공개) 푸시 → SSM 으로 배포 파일 전달 + EC2 갱신 명령 (서버는 git 접근 불필요)
 # 장기 비밀값 없음: GitHub OIDC 로 AWS 역할(dq-github-deploy)을 임시로 맡는다. SSH 키·액세스 키를 저장하지 않는다.
 # 필요한 저장소 Variables: AWS_ACCOUNT_ID, AWS_DEPLOY_ROLE_ARN, EC2_INSTANCE_ID  (deploy/aws-bootstrap.sh 출력값)
 on:
@@ -55,11 +55,24 @@ jobs:
         if: ${{ vars.EC2_INSTANCE_ID != '' }}
         run: |
           set -euo pipefail
+          # 서버는 저장소에 접근하지 않는다. 배포 파일 3개를 base64 로 실어 SSM 명령 안에서 풀어 쓴 뒤 update.sh 를 실행한다.
+          B64_COMPOSE=$(base64 -w0 deploy/compose.prod.yaml)
+          B64_UPDATE=$(base64 -w0 deploy/update.sh)
+          B64_CADDY=$(base64 -w0 deploy/Caddyfile)
+          B64_BACKUP=$(base64 -w0 deploy/backup.sh)
+          SCRIPT="set -e; D=/home/ubuntu/backend-dq/deploy; mkdir -p \$D; \
+            echo $B64_COMPOSE | base64 -d > \$D/compose.prod.yaml; \
+            echo $B64_UPDATE  | base64 -d > \$D/update.sh; chmod +x \$D/update.sh; \
+            echo $B64_CADDY   | base64 -d > \$D/Caddyfile; \
+            echo $B64_BACKUP  | base64 -d > \$D/backup.sh; chmod +x \$D/backup.sh; \
+            chown ubuntu:ubuntu \$D/compose.prod.yaml \$D/update.sh \$D/Caddyfile \$D/backup.sh; \
+            sudo -u ubuntu -H bash -lc 'cd /home/ubuntu/backend-dq/deploy && ./update.sh'"
+          PARAMS=$(jq -cn --arg s "$SCRIPT" '{commands: [$s]}')
           CMD_ID=$(aws ssm send-command \
             --instance-ids "${{ vars.EC2_INSTANCE_ID }}" \
             --document-name AWS-RunShellScript \
             --comment "deploy ${{ github.sha }}" \
-            --parameters 'commands=["sudo -u ubuntu -H bash -lc \"cd /home/ubuntu/backend-dq/deploy && ./update.sh\""]' \
+            --parameters "$PARAMS" \
             --timeout-seconds 600 \
             --query Command.CommandId --output text)
           echo "command: $CMD_ID"

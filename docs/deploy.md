@@ -19,7 +19,7 @@ AWS Free 플랜 크레딧(100~200달러, 가입 후 6개월) 안에서 월 20달
 | `deploy/.env.example` | 운영 환경변수 템플릿 (`.env` 로 복사해 사용, 커밋 금지) |
 | `deploy/backup.sh` | 매일 `pg_dump` → S3 `backups/` 업로드, 30일 보관 |
 | `.github/workflows/ci.yml` | PR·main 푸시 시 테스트 |
-| `.github/workflows/deploy.yml` | main 병합 시 멀티아키 이미지 빌드 → ECR 푸시 → SSM 으로 `update.sh` 실행 |
+| `.github/workflows/deploy.yml` | main 병합 시 멀티아키 이미지 빌드 → ECR 푸시 → SSM 으로 배포 파일 전달 후 `update.sh` 실행 |
 | `deploy/update.sh` | 서버에서 ECR 로그인 → pull → up → 헬스 확인 (수동 실행도 가능) |
 | `deploy/aws-bootstrap.sh` | CloudShell 에서 1회: ECR 저장소, GitHub OIDC 공급자·배포 역할, EC2 역할에 SSM/ECR 권한 |
 | `application.yml` prod 프로필 | 비밀값 환경변수 필수, Swagger 기본 OFF, 프록시 헤더 신뢰 |
@@ -104,8 +104,10 @@ sudo usermod -aG docker ubuntu && newgrp docker
 sudo apt-get update && sudo apt-get install -y unzip
 curl "https://awscli.amazonaws.com/awscli-exe-linux-aarch64.zip" -o awscliv2.zip && unzip -q awscliv2.zip && sudo ./aws/install
 
-# 배포 파일 받기 (deploy 폴더만 쓴다)
-git clone https://github.com/DQ-Daily-Quest/backend-dq.git ~/backend-dq
+# 배포 폴더 만들기. 서버는 저장소에 접근하지 않는다: compose.prod.yaml / update.sh / Caddyfile / backup.sh 는
+# GitHub Actions 가 배포할 때마다 SSM 으로 내려준다. 첫 1회만 로컬에서 scp 로 복사한다.
+#   (로컬)  scp -i dq-api-key.pem deploy/compose.prod.yaml deploy/update.sh deploy/Caddyfile deploy/backup.sh deploy/.env.example ubuntu@<IP>:~/backend-dq/deploy/
+mkdir -p ~/backend-dq/deploy
 cd ~/backend-dq/deploy
 cp .env.example .env
 nano .env        # DOMAIN, APP_IMAGE(ECR_IMAGE 값), POSTGRES_PASSWORD, JWT_SECRET(openssl rand -base64 48), S3_BUCKET, UPLOAD_BASE_URL 채우기
@@ -146,7 +148,8 @@ docker compose -f compose.prod.yaml exec postgres psql -U dq dq                 
 - [ ] 보안 그룹 SSH 는 내 IP 만 (SSM 세션이 되면 22 번은 닫아도 됨: 콘솔 → 인스턴스 → 연결 → Session Manager)
 - [ ] `.env` 는 서버에만, 커밋 금지. `JWT_SECRET` 은 로컬 기본값과 다르게
 - [ ] Swagger 는 `SWAGGER_ENABLED=false` (프론트가 볼 땐 잠깐 true 로 켰다가 끈다)
-- [ ] 푸시: Firebase 서비스 계정 JSON 을 `deploy/secrets/firebase.json`(600) 에 두고 `.env` 에 `FCM_CREDENTIALS_PATH=/app/secrets/firebase.json`. 기동 로그에 `FCM 푸시 활성화` 가 찍히면 정상
+- [ ] 푸시: Firebase 서비스 계정 JSON 을 `deploy/secrets/firebase.json` 에 두고 **컨테이너 사용자(uid 1001) 소유**로 만든다: `sudo chown -R 1001:1001 deploy/secrets && sudo chmod 700 deploy/secrets && sudo chmod 600 deploy/secrets/firebase.json`. `.env` 에 `FCM_CREDENTIALS_PATH=/app/secrets/firebase.json`. 기동 로그에 `FCM 푸시 활성화` 가 찍히면 정상
+- [ ] 서버에는 git 자격 증명·배포 키가 없어야 정상 (배포 파일은 Actions 가 SSM 으로 전달)
 - [ ] GHCR 패키지는 쓰지 않음: 조직 설정 Packages → Container creation 의 Public 허용은 다시 끈다
 - [ ] Free 플랜 만료일(가입 후 6개월) 전에 유료 전환 여부 결정
 - [ ] 월 1회 백업 파일로 복구 테스트: `gunzip -c dq-xxx.sql.gz | docker compose -f compose.prod.yaml exec -T postgres psql -U dq dq`
