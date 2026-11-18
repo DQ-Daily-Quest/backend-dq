@@ -127,7 +127,7 @@ nano .env        # DOMAIN, APP_IMAGE(ECR_IMAGE 값), POSTGRES_PASSWORD, JWT_SECR
 - `EC2_INSTANCE_ID` = `i-...` (비우면 이미지 빌드·푸시만 하고 서버 갱신은 건너뜀)
 
 이후 main 에 병합될 때마다 ECR 에 이미지가 올라가고 SSM 이 서버에서 `update.sh` 를 실행한다. 수동 실행은 Actions → Deploy → Run workflow.
-배포 역할은 `repo:DQ-Daily-Quest/backend-dq:ref:refs/heads/main` 토큰만 맡을 수 있어 다른 브랜치·포크에서는 동작하지 않는다.
+배포 역할은 main 브랜치 토큰만 맡을 수 있어 다른 브랜치·포크에서는 동작하지 않는다. 이 저장소는 GitHub 의 불변 subject(`repo:<org>@<orgId>/<repo>@<repoId>:ref:refs/heads/main`)를 쓰므로 신뢰 정책도 그 형식이다. 값 확인: `gh api /repos/DQ-Daily-Quest/backend-dq/actions/oidc/customization/sub`.
 
 ## 4. 운영 중 자주 쓰는 명령
 
