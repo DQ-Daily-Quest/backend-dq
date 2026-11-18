@@ -954,20 +954,63 @@ Authorization: Bearer {accessToken}
 
 ## 9. 알림 (Notification)
 
-MVP 이후 단계입니다. 서버는 FCM 토큰(3.4)만 먼저 저장하고, 발송은 12월 1주차 이후 여유가 있을 때 붙입니다.
+이벤트가 일어나면 수신자별로 **알림 행을 저장**하고(알림함), FCM 토큰이 등록된 기기에는 **푸시**를 보냅니다. 푸시는 트랜잭션 커밋 후에만 나가고, 실패해도 원래 요청에는 영향이 없습니다.
+서버에 Firebase 서비스 계정이 설정되지 않은 환경(로컬·테스트)에서는 푸시 대신 로그만 남깁니다.
 
-| 이벤트 | 수신자 | 내용 |
-|---|---|---|
-| 새 APP 미션 생성 | 룸 전체 | "오늘의 미션이 도착했어요" |
-| 멤버 미션 생성 | 룸 전체 (작성자 제외) | "{닉네임}님이 새 미션을 만들었어요" |
-| 인증 제출 | 룸 전체 (제출자 제외) | "{닉네임}님의 인증을 확인해 주세요" |
-| 인증 승인 확정 | 제출자 | "미션 완료! 보상이 지급됐어요" |
-| 인증 거절 확정 | 제출자 | "인증이 반려됐어요" |
+### 9.1 이벤트
+
+| 이벤트 | type | 수신자 | 제목 / 본문 |
+|---|---|---|---|
+| 새 APP 미션 생성 | `NEW_APP_MISSION` | 룸 전체 | "오늘의 미션이 도착했어요" / 미션 내용 |
+| 멤버 미션 생성 (대상 미지정) | `NEW_MEMBER_MISSION` | 룸 전체 (작성자 제외) | "{닉네임}님이 새 미션을 만들었어요" / 미션 내용 |
+| 멤버 미션 생성 (대상 지정) | `NEW_MEMBER_MISSION` | 지정된 멤버만 | "{닉네임}님이 미션을 보냈어요" / 미션 내용 |
+| 인증 제출 | `PROOF_SUBMITTED` | 승인자 (MEMBER 미션: 생성자 · APP 미션: 제출자 제외 룸 전체) | "{닉네임}님의 인증을 확인해 주세요" / 미션 내용 |
+| 인증 승인 확정 | `PROOF_APPROVED` | 제출자 | "미션 완료! 보상이 지급됐어요" / "{미션 내용} · +{코인}코인" |
+| 인증 거절 확정 | `PROOF_REJECTED` | 제출자 | "인증이 반려됐어요" / 미션 내용 |
+
+푸시 `data` 에는 `type` 과 이동 대상 ID(`roomId`, `missionId`, `proofId`, 있는 것만)가 문자열로 들어갑니다. 앱은 이 값으로 알림 클릭 시 화면을 엽니다.
+
+### 9.2 API
 
 | 메서드 | 경로 | 설명 | 인증 |
 |---|---|---|---|
-| GET | `/notifications` | 내 알림 목록 | 🔒 |
+| GET | `/notifications` | 내 알림 목록 (최신순) | 🔒 |
+| GET | `/notifications/unread-count` | 안 읽은 알림 수 (배지) | 🔒 |
+| PATCH | `/notifications/{notificationId}/read` | 1건 읽음 | 🔒 |
 | POST | `/notifications/read-all` | 모두 읽음 | 🔒 |
+
+#### 목록 `GET /notifications?unreadOnly=false&page=0&size=20`
+
+```json
+{
+  "content": [
+    {
+      "notificationId": 12,
+      "type": "PROOF_SUBMITTED",
+      "title": "민수님의 인증을 확인해 주세요",
+      "body": "아침 7시 기상 인증",
+      "roomId": 3, "missionId": 41, "proofId": 88,
+      "isRead": false,
+      "createdAt": "2026-11-18T03:20:00Z"
+    }
+  ],
+  "page": 0, "size": 20, "totalElements": 1, "totalPages": 1
+}
+```
+
+`roomId` / `missionId` / `proofId` 는 이벤트에 따라 일부만 채워집니다. 대상 룸·미션이 이미 삭제됐을 수 있으니 이동 전 404 를 처리하세요.
+
+#### 안 읽은 수 `GET /notifications/unread-count` → `{ "unreadCount": 3 }`
+
+#### 읽음 `PATCH /notifications/{id}/read` → `204`. 남의 알림이면 `404 NOTIFICATION_NOT_FOUND`.
+
+#### 모두 읽음 `POST /notifications/read-all` → `204`
+
+### 9.3 FCM 토큰
+
+`PUT /users/me/fcm-token` (3.4) 으로 등록합니다. 토큰이 없으면 알림함에만 쌓이고 푸시는 생략됩니다.
+FCM 이 "등록 해제됨/잘못된 토큰"으로 응답한 토큰은 서버가 자동으로 지웁니다. 앱은 토큰이 바뀔 때마다 다시 등록하세요.
+탈퇴 시 토큰은 삭제되고, 알림 행은 사용자와 함께 삭제됩니다(ON DELETE CASCADE).
 
 ---
 
@@ -1060,6 +1103,6 @@ users ──< room_members >── rooms ──< missions ──< proofs ──<
 |---|---|---|
 | v0.1 | 2026-11-05 | 초안 작성 |
 | v0.1.1 | 2026-11-08 | 공개 룸 목록 기본 정렬을 인기 점수로 변경, 점수 계산 규칙 추가 (4.1) |
-| v0.3.1 | 2026-11-16 | 소셜 로그인 2.5 추가(Google·Kakao ID 토큰 검증, user_auth_providers), 소셜 전용 계정 규칙, 미결정 #26 |
+| v0.3.2 | 2026-11-16 | 소셜 로그인 2.5 추가(Google·Kakao ID 토큰 검증, user_auth_providers), 소셜 전용 계정 규칙, 미결정 #26 |
 | v0.3 | 2026-11-16 | 프론트 계획(11/16)과 합의: MEMBER 미션 승인자를 생성자로, 대상 멤버 지정(assigneeUserId), APP 미션 보상을 코인으로 통일, 연속 달성 보너스, 영상 5초·10MB, 아바타 7슬롯(hair/eyes/skin/top/bottom/shoes/hat)과 아이템 카테고리·GLB modelUrl·기본 아이템, 구매 중복 방지, 가구 rotation, 미결정 #22~25 |
 | v0.2 | 2026-11-08 | Manyfast 기능명세와 동기화: 토큰 유효기간 30분/7일, 비밀번호 변경·회원 탈퇴(3.5~3.6), 멤버 내보내기·방장 위임(4.12~4.13), 초대코드 재발급 무효화, 룸 수정 인원 제한, 인증 삭제 상세(6.8), 영상·리액션 후순위 표기, 미결정 사항 12장 신설 |

@@ -5,6 +5,9 @@ import com.dq.backend.domain.mission.entity.MissionType
 import com.dq.backend.domain.mission.entity.RewardType
 import com.dq.backend.domain.mission.repository.MissionRepository
 import com.dq.backend.domain.mission.repository.MissionTemplateRepository
+import com.dq.backend.domain.notification.entity.NotificationType
+import com.dq.backend.domain.notification.service.NotificationService
+import com.dq.backend.domain.room.repository.RoomMemberRepository
 import com.dq.backend.global.common.TimeUtils
 import com.dq.backend.global.error.BusinessException
 import com.dq.backend.global.error.ErrorCode
@@ -23,6 +26,8 @@ import java.time.LocalDate
 class AppMissionCreator(
     private val missionRepository: MissionRepository,
     private val templateRepository: MissionTemplateRepository,
+    private val roomMemberRepository: RoomMemberRepository,
+    private val notificationService: NotificationService,
 ) {
     companion object {
         /** 같은 룸에서 최근 N일 내 나온 템플릿 제외 (api.md 12장 #8 기본안) */
@@ -34,7 +39,7 @@ class AppMissionCreator(
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     fun createToday(roomId: Long, today: LocalDate): Mission {
         val template = pickTemplate(roomId, today)
-        return missionRepository.save(
+        val mission = missionRepository.save(
             Mission(
                 roomId = roomId,
                 type = MissionType.APP,
@@ -46,6 +51,13 @@ class AppMissionCreator(
                 date = today,
             ),
         )
+        // 9장: 새 APP 미션 → 룸 전체
+        notificationService.notify(
+            roomMemberRepository.findAllByIdRoomIdOrderByJoinedAtAsc(roomId).map { it.id.userId },
+            NotificationType.NEW_APP_MISSION, "오늘의 미션이 도착했어요", template.content,
+            NotificationService.Refs(roomId = roomId, missionId = mission.id),
+        )
+        return mission
     }
 
     private fun pickTemplate(roomId: Long, today: LocalDate) =

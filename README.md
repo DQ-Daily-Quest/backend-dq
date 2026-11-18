@@ -29,6 +29,7 @@ curl http://localhost:8080/api/v1/health
 - 테스트(H2)는 Flyway 를 끄고 Hibernate 자동 생성을 씁니다. (Flyway SQL 은 PostgreSQL 전용)
 
 DB 접속 정보는 `application.yml`의 환경변수로 바꿀 수 있습니다: `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET`, `UPLOAD_DIR`.
+푸시 알림은 `FCM_CREDENTIALS_PATH`(Firebase 서비스 계정 JSON 경로)를 주면 FCM 으로, 없으면 로그로만 나갑니다.
 
 ## 배포
 
@@ -56,7 +57,7 @@ com.dq.backend
     ├── proof         # 6장 인증 제출
     ├── reward        # 7장 보상·상점
     ├── decor         # 8장 데코
-    └── notification  # 9장 알림
+    └── notification  # 9장 알림 (알림함 + FCM 푸시, 자격 증명 없으면 로그 전용)
 ```
 
 각 도메인 패키지는 `controller / service / repository / entity / dto` 로 나눕니다.

@@ -22,6 +22,7 @@ repositories {
 val jjwtVersion = "0.13.0"
 val springdocVersion = "3.2.0"
 val awsSdkVersion = "2.46.7"
+val firebaseAdminVersion = "9.9.0"
 
 dependencies {
     // Spring
@@ -49,6 +50,9 @@ dependencies {
     // 파일 저장소 (prod: S3). 자격 증명은 EC2 인스턴스 역할 / 환경변수 기본 체인 사용
     implementation(platform("software.amazon.awssdk:bom:$awsSdkVersion"))
     implementation("software.amazon.awssdk:s3")
+
+    // 푸시 알림 (FCM). 자격 증명(dq.push.fcm.credentials-path)이 없으면 로그 전용 발송기로 대체
+    implementation("com.google.firebase:firebase-admin:$firebaseAdminVersion")
 
     // DB
     runtimeOnly("org.postgresql:postgresql")

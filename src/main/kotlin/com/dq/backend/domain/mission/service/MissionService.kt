@@ -10,6 +10,8 @@ import com.dq.backend.domain.mission.entity.Mission
 import com.dq.backend.domain.mission.entity.MissionType
 import com.dq.backend.domain.mission.entity.RewardType
 import com.dq.backend.domain.mission.repository.MissionRepository
+import com.dq.backend.domain.notification.entity.NotificationType
+import com.dq.backend.domain.notification.service.NotificationService
 import com.dq.backend.domain.room.dto.UserBrief
 import com.dq.backend.domain.room.repository.RoomMemberRepository
 import com.dq.backend.domain.room.repository.RoomRepository
@@ -35,6 +37,7 @@ class MissionService(
     private val userRepository: UserRepository,
     private val appMissionService: AppMissionService,
     private val proofStats: MissionProofStatsPort,
+    private val notificationService: NotificationService,
 ) {
     companion object {
         const val MAX_PAGE_SIZE = 100
@@ -97,6 +100,13 @@ class MissionService(
                 assigneeId = request.assigneeUserId,
             ),
         )
+        // 9장: 멤버 미션 → 대상이 지정되면 그 멤버만, 아니면 작성자 제외 룸 전체
+        val creatorName = userRepository.findByIdOrNull(userId)?.nickname ?: "멤버"
+        val recipients = request.assigneeUserId?.let { listOf(it) }
+            ?: roomMemberRepository.findAllByIdRoomIdOrderByJoinedAtAsc(roomId).map { it.id.userId }.filter { it != userId }
+        val title = if (request.assigneeUserId != null) "${creatorName}님이 미션을 보냈어요" else "${creatorName}님이 새 미션을 만들었어요"
+        notificationService.notify(recipients, NotificationType.NEW_MEMBER_MISSION, title, mission.content,
+            NotificationService.Refs(roomId = roomId, missionId = mission.id))
         return toResponses(userId, listOf(mission)).first()
     }
 

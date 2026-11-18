@@ -67,4 +67,7 @@ enum class ErrorCode(val status: HttpStatus, val message: String) {
     FILE_TOO_LARGE(HttpStatus.BAD_REQUEST, "파일 용량이 너무 큽니다."),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.BAD_REQUEST, "지원하지 않는 파일 형식입니다."),
     FILE_EMPTY(HttpStatus.BAD_REQUEST, "파일이 비어 있습니다."),
+
+    // 알림 (api.md 9장)
+    NOTIFICATION_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 알림입니다."),
 }
