@@ -12,8 +12,10 @@ git pull -q --ff-only || true
 docker compose -f compose.prod.yaml pull -q app
 docker compose -f compose.prod.yaml up -d --remove-orphans
 docker image prune -f >/dev/null
-for i in $(seq 1 40); do
-  if curl -fsS http://localhost/api/v1/health >/dev/null 2>&1 || curl -fsS -k https://localhost/api/v1/health -H "Host: ${DOMAIN}" >/dev/null 2>&1; then
+# 헬스 확인은 반드시 앱까지 도달해야 한다. http:// 는 Caddy 가 308 로 리다이렉트만 하므로(curl -f 는 3xx 를 성공으로 봄) 쓰지 않는다.
+# --resolve 로 도메인을 127.0.0.1 에 고정해 SNI·인증서 검증을 그대로 거친 HTTPS 요청을 보낸다.
+for i in $(seq 1 60); do
+  if curl -fsS --max-time 5 --resolve "${DOMAIN}:443:127.0.0.1" "https://${DOMAIN}/api/v1/health" 2>/dev/null | grep -q '"status":"UP"'; then
     echo "healthy after ~$((i*3))s"; docker compose -f compose.prod.yaml ps --format "{{.Name}} {{.Status}}"; exit 0
   fi
   sleep 3
