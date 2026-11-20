@@ -23,6 +23,8 @@ import com.dq.backend.domain.user.dto.UpdateMeRequest
 import com.dq.backend.domain.user.dto.UserMeResponse
 import com.dq.backend.domain.user.dto.UserPublicResponse
 import com.dq.backend.domain.user.dto.UserStats
+import com.dq.backend.domain.reward.service.DefaultItemService
+import com.dq.backend.domain.user.entity.Gender
 import com.dq.backend.domain.user.entity.User
 import com.dq.backend.domain.user.repository.UserRepository
 import com.dq.backend.global.error.BusinessException
@@ -46,6 +48,7 @@ class UserService(
     private val coinTransactionRepository: CoinTransactionRepository,
     private val roomRepository: RoomRepository,
     private val authProviderRepository: UserAuthProviderRepository,
+    private val defaultItemService: DefaultItemService,
 ) {
 
     fun getUser(userId: Long): User =
@@ -74,7 +77,20 @@ class UserService(
         return UserMeResponse.from(user, statsOf(user))
     }
 
-    /** 아바타 슬롯 변경: 슬롯 이름 검증, 보유 여부(ITEM_NOT_OWNED), 카테고리 일치 */
+    /**
+     * 성별(아바타 체형) 확정 (api.md 3.7). 소셜 가입자와 성별 없이 가입한 계정이 한 번만 호출한다.
+     * 확정하는 순간 그 체형의 기본 한 벌을 지급하고 착용시킨다.
+     */
+    @Transactional
+    fun setGender(userId: Long, gender: Gender): UserMeResponse {
+        val user = userRepository.findByIdForUpdate(userId)?.takeIf { !it.isDeleted } ?: throw NotFoundException(ErrorCode.USER_NOT_FOUND)
+        if (user.gender != null) throw BusinessException(ErrorCode.GENDER_ALREADY_SET)
+        user.gender = gender
+        defaultItemService.grantDefaults(user)
+        return UserMeResponse.from(user, statsOf(user))
+    }
+
+    /** 아바타 슬롯 변경: 슬롯 이름 검증, 보유 여부(ITEM_NOT_OWNED), 카테고리·체형 일치 */
     private fun applyAvatar(user: User, changes: Map<String, Long?>) {
         val avatar = user.avatarOrEmpty
         changes.forEach { (slotName, itemId) ->
@@ -87,6 +103,7 @@ class UserService(
                 val item = itemRepository.findByIdOrNull(itemId)?.takeIf { it.active } ?: throw NotFoundException(ErrorCode.ITEM_NOT_FOUND)
                 if (item.category != slot) throw BusinessException(ErrorCode.VALIDATION_ERROR, "${item.name}은(는) $slotName 슬롯 아이템이 아닙니다.")
                 if (!userItemRepository.existsByUserIdAndItemId(user.id, itemId)) throw BusinessException(ErrorCode.ITEM_NOT_OWNED)
+                if (!item.usableBy(user.gender)) throw BusinessException(ErrorCode.ITEM_GENDER_MISMATCH)
                 avatar.set(slot, itemId)
             }
         }

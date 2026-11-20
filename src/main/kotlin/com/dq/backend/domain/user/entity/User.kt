@@ -4,6 +4,8 @@ import com.dq.backend.global.entity.BaseTimeEntity
 import jakarta.persistence.Column
 import jakarta.persistence.Embedded
 import jakarta.persistence.Entity
+import jakarta.persistence.EnumType
+import jakarta.persistence.Enumerated
 import jakarta.persistence.GeneratedValue
 import jakarta.persistence.GenerationType
 import jakarta.persistence.Id
@@ -33,6 +35,11 @@ class User(
 
     @Column(nullable = false)
     var coins: Int = 0
+
+    /** 아바타 체형. null = 아직 선택 전(소셜 가입 직후 등). 한 번 정하면 바꿀 수 없다. */
+    @Enumerated(EnumType.STRING)
+    @Column(length = 10)
+    var gender: Gender? = null
 
     /** Hibernate는 모든 컬럼이 null인 임베디드를 null로 로드하므로 nullable로 두고 [avatarOrEmpty]로 읽는다. */
     @Embedded

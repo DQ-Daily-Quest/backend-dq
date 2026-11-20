@@ -31,6 +31,10 @@ class ShopController(private val shopService: ShopService) {
         @RequestParam(defaultValue = "20") size: Int,
     ): PageResponse<ItemResponse> = shopService.list(userId, type, category, page, size)
 
+    @Operation(summary = "여러 아이템 한 번에 조회 (ids=1,2,3 최대 100개). 다른 사용자의 아바타 아이템 조회용, 체형 필터 없음")
+    @GetMapping("/batch")
+    fun batch(@CurrentUser userId: Long, @RequestParam ids: List<Long>): List<ItemResponse> = shopService.batch(userId, ids)
+
     @Operation(summary = "아이템 상세")
     @GetMapping("/{itemId}")
     fun detail(@CurrentUser userId: Long, @PathVariable itemId: Long): ItemResponse = shopService.detail(userId, itemId)

@@ -43,9 +43,9 @@ class AuthService(
                 email = request.email,
                 passwordHash = requireNotNull(passwordEncoder.encode(request.password)),
                 nickname = request.nickname,
-            ),
+            ).apply { gender = request.gender },
         )
-        defaultItemService.grantDefaults(user) // 기본 아바타 아이템 지급·착용
+        defaultItemService.grantDefaults(user) // 공용 + 체형별 기본 아이템 지급·착용 (성별 미정이면 공용만)
         return SignupResponse.from(user)
     }
 
