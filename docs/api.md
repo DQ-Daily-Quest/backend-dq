@@ -235,6 +235,7 @@ Authorization: Bearer {accessToken}
   "userId": 1,
   "email": "jeongwon@example.com",
   "nickname": "정원",
+  "hasPassword": true,
   "coins": 350,
   "avatar": {
     "hair": 12,
@@ -255,6 +256,7 @@ Authorization: Bearer {accessToken}
 ```
 
 `avatar`의 슬롯은 7개(`hair`, `eyes`, `skin`, `top`, `bottom`, `shoes`, `hat`)이며 각 값은 보유한 아이템(`items.id`)의 ID입니다. 착용 안 함은 `null`. 가입 시 기본 아이템(`isDefault`)이 자동 지급되어 착용됩니다.
+`hasPassword`: 비밀번호가 설정된 계정이면 `true`. 소셜 전용 계정(Google·Kakao로만 가입)은 `false`이므로 비밀번호 변경 메뉴를 숨기고, 탈퇴 시 비밀번호 입력도 생략합니다. `PATCH /users/me` 응답에도 같은 필드가 들어갑니다.
 `streak`: 연속 달성 일수. 하루에 APPROVED 인증이 1건 이상 있으면 그날이 달성으로 집계됩니다 (7장 보상 규칙 참고).
 
 ### 3.2 내 정보 수정 `PATCH /users/me` 🔒

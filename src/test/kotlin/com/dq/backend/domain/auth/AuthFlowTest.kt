@@ -96,6 +96,7 @@ class AuthFlowTest {
             .andExpect {
                 status { isOk() }
                 jsonPath("$.email") { value("me@test.com") }
+                jsonPath("$.hasPassword") { value(true) }
                 jsonPath("$.stats.roomCount") { value(0) }
                 jsonPath("$.avatar.hair") { value(null) }
             }

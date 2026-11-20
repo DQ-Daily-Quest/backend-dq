@@ -61,6 +61,7 @@ class SocialLoginAndWithdrawTest {
         assertEquals(first.get("user").get("userId").asLong(), second.get("user").get("userId").asLong())
         val me = me(second.get("accessToken").asString())
         assertEquals("g$n@gmail.com", me.get("email").asString())
+        assertEquals(false, me.get("hasPassword").asBoolean())
         // 소셜 전용 계정: 이메일 로그인 불가, 비밀번호 변경 불가
         mockMvc.post("/api/v1/auth/login") { contentType = json; content = """{"email":"g$n@gmail.com","password":"anything"}""" }
             .andExpect { status { isUnauthorized() } }
