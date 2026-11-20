@@ -34,6 +34,8 @@ data class UserMeResponse(
     val userId: Long,
     val email: String?,
     val nickname: String,
+    /** 비밀번호가 설정된 계정인지. 소셜 전용 계정은 false (비밀번호 변경 메뉴 숨김용) */
+    val hasPassword: Boolean,
     val coins: Int,
     val avatar: AvatarDto,
     val streak: StreakDto,
@@ -45,6 +47,7 @@ data class UserMeResponse(
             userId = user.id,
             email = user.email,
             nickname = user.nickname,
+            hasPassword = user.hasPassword,
             coins = user.coins,
             avatar = AvatarDto.from(user.avatar),
             streak = StreakDto(user.streakCurrent, user.streakLongest),
