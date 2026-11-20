@@ -133,7 +133,8 @@ Authorization: Bearer {accessToken}
 {
   "email": "jeongwon@example.com",
   "password": "P@ssw0rd!",
-  "nickname": "정원"
+  "nickname": "정원",
+  "gender": "FEMALE"
 }
 ```
 
@@ -142,6 +143,7 @@ Authorization: Bearer {accessToken}
 | email | string | O | 이메일 형식, 유일 |
 | password | string | O | 8~64자 |
 | nickname | string | O | 2~12자, 유일 |
+| gender | string | 권장 | `MALE` \| `FEMALE`. 아바타 체형이며 **한 번 정하면 바꿀 수 없습니다.** 보내면 그 체형의 기본 한 벌이 바로 지급됩니다. 생략하면 `null`로 가입되고 3.7로 한 번 정해야 합니다. |
 
 응답 `201`
 
@@ -149,7 +151,8 @@ Authorization: Bearer {accessToken}
 {
   "userId": 1,
   "email": "jeongwon@example.com",
-  "nickname": "정원"
+  "nickname": "정원",
+  "gender": "FEMALE"
 }
 ```
 
@@ -170,9 +173,11 @@ Authorization: Bearer {accessToken}
   "accessToken": "eyJhbGciOi...",
   "refreshToken": "eyJhbGciOi...",
   "expiresIn": 1800,
-  "user": { "userId": 1, "nickname": "정원", "avatarUrl": null, "coins": 0 }
+  "user": { "userId": 1, "nickname": "정원", "avatarUrl": null, "coins": 0, "gender": "FEMALE" }
 }
 ```
+
+`user.gender`가 `null`이면 아직 성별을 정하지 않은 계정입니다(소셜 가입 직후 등). 앱은 홈으로 가기 전에 성별 선택 화면을 띄우고 3.7을 호출합니다. 소셜 로그인(2.5)과 토큰 재발급(2.3) 응답도 같습니다.
 
 에러: `INVALID_CREDENTIALS` (401)
 
@@ -225,6 +230,7 @@ Authorization: Bearer {accessToken}
 | PUT | `/users/me/fcm-token` | 푸시 알림 토큰 등록 | 🔒 |
 | PATCH | `/users/me/password` | 비밀번호 변경 | 🔒 |
 | DELETE | `/users/me` | 회원 탈퇴 | 🔒 |
+| PUT | `/users/me/gender` | 성별(아바타 체형) 확정, 1회만 | 🔒 |
 
 ### 3.1 내 정보 `GET /users/me` 🔒
 
@@ -236,6 +242,7 @@ Authorization: Bearer {accessToken}
   "email": "jeongwon@example.com",
   "nickname": "정원",
   "hasPassword": true,
+  "gender": "FEMALE",
   "coins": 350,
   "avatar": {
     "hair": 12,
@@ -257,6 +264,7 @@ Authorization: Bearer {accessToken}
 
 `avatar`의 슬롯은 7개(`hair`, `eyes`, `skin`, `top`, `bottom`, `shoes`, `hat`)이며 각 값은 보유한 아이템(`items.id`)의 ID입니다. 착용 안 함은 `null`. 가입 시 기본 아이템(`isDefault`)이 자동 지급되어 착용됩니다.
 `hasPassword`: 비밀번호가 설정된 계정이면 `true`. 소셜 전용 계정(Google·Kakao로만 가입)은 `false`이므로 비밀번호 변경 메뉴를 숨기고, 탈퇴 시 비밀번호 입력도 생략합니다. `PATCH /users/me` 응답에도 같은 필드가 들어갑니다.
+`gender`: 아바타 체형 `MALE` | `FEMALE`. `null`이면 아직 선택 전이므로 3.7로 정해야 아바타가 생깁니다(그 전에는 `avatar`의 모든 슬롯이 `null`).
 `streak`: 연속 달성 일수. 하루에 APPROVED 인증이 1건 이상 있으면 그날이 달성으로 집계됩니다 (7장 보상 규칙 참고).
 
 ### 3.2 내 정보 수정 `PATCH /users/me` 🔒
@@ -272,11 +280,11 @@ Authorization: Bearer {accessToken}
 
 `avatar`는 보내는 슬롯만 바꿉니다. 슬롯을 `null`로 보내면 해제합니다.
 
-에러: `DUPLICATE_NICKNAME` (409), `ITEM_NOT_OWNED` (403, 보유하지 않은 아이템 착용 시)
+에러: `DUPLICATE_NICKNAME` (409), `ITEM_NOT_OWNED` (403, 보유하지 않은 아이템 착용 시), `ITEM_GENDER_MISMATCH` (409, 내 체형용이 아닌 아이템)
 
 ### 3.3 공개 프로필 `GET /users/{userId}` 🔒
 
-응답 `200`: `userId`, `nickname`, `avatar`, `stats` 만 반환 (이메일, 코인 제외)
+응답 `200`: `userId`, `nickname`, `gender`, `avatar`, `stats` 만 반환 (이메일, 코인 제외). 다른 사용자의 아바타를 그릴 때는 `avatar`의 아이템 ID들을 7.1.1로 한 번에 조회해 `modelUrl`을 얻습니다.
 
 에러: `USER_NOT_FOUND` (404)
 
@@ -314,6 +322,21 @@ Authorization: Bearer {accessToken}
 - 탈퇴 시 계정 로그인 정보는 삭제하고, 인증·보상 등 활동 기록은 **익명화해 보존**합니다 (`users` 행은 남기되 `email`·`password_hash`·`fcm_token`을 비우고 `nickname`을 `탈퇴한 사용자`로 바꿈, `deleted_at` 기록). 룸 멤버십과 Refresh Token은 삭제합니다.
 
 응답 `204`
+
+### 3.7 성별(아바타 체형) 확정 `PUT /users/me/gender` 🔒
+
+```json
+{ "gender": "MALE" }
+```
+
+- 값은 `MALE` | `FEMALE`. 에셋 폴더 기준으로 `MALE` = boy, `FEMALE` = girl 입니다.
+- **계정당 한 번만** 가능합니다. 이미 정해진 계정이 다시 호출하면 같은 값이어도 `GENDER_ALREADY_SET` (409).
+- 확정하는 순간 그 체형의 **기본 한 벌**(피부 3종, 눈, 머리, 상의, 하의, 신발, 모자)이 지급되고, 모자를 뺀 슬롯에 자동 착용됩니다. 피부는 첫 번째 톤이 착용되며 나머지 2종은 보유 상태라 3.2로 바꿔 입을 수 있습니다.
+- 대상: 소셜 로그인으로 가입한 계정, `gender` 없이 가입한 계정, 이 기능 이전에 가입한 기존 계정.
+
+응답 `200`: 3.1과 같은 내 정보 (`gender`와 `avatar`가 채워진 상태)
+
+에러: `GENDER_ALREADY_SET` (409), `VALIDATION_ERROR` (400, 값이 없거나 잘못됨)
 
 ---
 
@@ -831,11 +854,12 @@ Authorization: Bearer {accessToken}
 - 어제가 달성이면 `current + 1`, 아니면 `1`로 리셋됩니다. `longest`는 최대값을 유지합니다.
 - 하루에 여러 건 승인돼도 streak는 1만 오르고 보너스도 1회만 지급됩니다.
 
-아이템은 미션 보상이 아니라 **상점에서 코인으로 구매**합니다. 모든 코인 변동은 `coin_transactions`에 기록합니다 (`MISSION_REWARD`, `STREAK_BONUS`, `PURCHASE`).
+아이템은 미션 보상이 아니라 **상점에서 코인으로 구매**합니다. 모든 코인 변동은 `coin_transactions`에 기록합니다 (`MISSION_REWARD`, `STREAK_BONUS`, `PURCHASE`, `REFUND`). `REFUND`는 운영상 회수한 아이템의 환불입니다(v0.4에서 임시 아바타 아이템 교체 시 1회 사용).
 
 | 메서드 | 경로 | 설명 | 인증 |
 |---|---|---|---|
 | GET | `/shop/items` | 상점 아이템 목록 | 🔒 |
+| GET | `/shop/items/batch?ids=` | 여러 아이템 한 번에 조회 | 🔒 |
 | GET | `/shop/items/{itemId}` | 아이템 상세 | 🔒 |
 | POST | `/shop/items/{itemId}/purchase` | 아이템 구매 | 🔒 |
 | GET | `/users/me/items` | 내 보유 아이템 | 🔒 |
@@ -854,22 +878,45 @@ Authorization: Bearer {accessToken}
 {
   "content": [
     {
-      "itemId": 21,
-      "name": "후드 티",
+      "itemId": 105,
+      "name": "베리 카디건",
       "type": "AVATAR",
       "category": "TOP",
-      "price": 200,
-      "imageUrl": "/files/items/top_hoodie_01.png",
-      "modelUrl": "/files/items/top_hoodie_01.glb",
+      "price": 180,
+      "imageUrl": "https://dq-uploads-prod.s3.ap-northeast-2.amazonaws.com/items/avatar/girl/DQ_Top_BerryCardigan.png",
+      "modelUrl": "https://dq-uploads-prod.s3.ap-northeast-2.amazonaws.com/items/avatar/girl/DQ_Top_BerryCardigan.glb",
       "isDefault": false,
-      "owned": false
+      "owned": false,
+      "code": "DQ_Top_BerryCardigan",
+      "gender": "FEMALE"
     }
   ],
   "page": 0, "size": 20, "totalElements": 1, "totalPages": 1
 }
 ```
 
-`imageUrl`: 2D 썸네일(목록·마이페이지용). `modelUrl`: 3D GLB 파일, 없으면 `null`(2D만 지원하는 아이템). `isDefault`: 가입 시 자동 지급되는 기본 아이템(가격 0, 상점에서는 보유 상태로 표시).
+**체형 필터**: 아바타 아이템은 **내 체형(`gender`) 것만** 나옵니다. 가구처럼 `gender`가 `null`인 공용 아이템은 항상 나옵니다. 성별을 아직 정하지 않은 계정에는 아바타 아이템이 나오지 않습니다.
+
+`code`: 에셋 고유 코드(= GLB 파일 이름 = Blender 오브젝트 이름). 가구는 `null`. `gender`: 착용 가능한 체형, `null`이면 공용.
+`isDefault`: 성별 확정 시 자동 지급되는 기본 아이템(가격 0, 상점에서는 보유 상태로 표시). 가구는 `modelUrl`이 `null`일 수 있습니다(2D만 지원).
+`imageUrl`: 512×512 투명 PNG 썸네일. `modelUrl`: 3D GLB. 둘 다 전체 주소(S3)이고 파일이 바뀌면 주소도 바뀌므로 **기기에 영구 캐시해도 됩니다** (`Cache-Control: immutable`, 1년). 모든 파츠는 원점(발 사이 바닥)이 같아 위치·크기 조정 없이 겹치면 맞습니다.
+
+아바타 아이템 구성 (체형별)
+
+| category | MALE | FEMALE | 가격 |
+|---|---|---|---|
+| `SKIN` (몸통 모델) | 3 (모두 기본) | 3 (모두 기본) | 0 |
+| `EYES` | 기본 1 + 8 | 기본 1 + 10 | 60 |
+| `HAIR` | 기본 1 + 8 | 기본 1 + 7 | 150 |
+| `TOP` | 기본 1 + 8 | 기본 1 + 7 | 180 |
+| `BOTTOM` | 기본 1 + 8 | 기본 1 + 7 | 120 |
+| `SHOES` | 기본 1 + 8 | 기본 1 + 7 | 120 |
+| `HAT` | 기본 1 + 8 | 기본 1 + 7 | 100 |
+
+### 7.1.1 여러 아이템 조회 `GET /shop/items/batch?ids=1,2,3` 🔒
+
+`ids`에 아이템 ID를 쉼표로 보냅니다(최대 100개, 초과 시 `VALIDATION_ERROR`). 응답은 7.1의 아이템 객체 **배열**(ID 오름차순)이며 **체형으로 거르지 않습니다.** 룸 멤버·피드 등에서 다른 사용자의 `avatar`(아이템 ID 7개)를 3D로 그릴 때 `modelUrl`을 한 번에 얻는 용도입니다. 없는 ID는 결과에서 빠집니다.
+
 
 ### 7.2 구매 `POST /shop/items/{itemId}/purchase` 🔒
 
@@ -879,7 +926,7 @@ Authorization: Bearer {accessToken}
 { "itemId": 21, "remainingCoins": 150 }
 ```
 
-에러: `INSUFFICIENT_COINS` (409), `ITEM_ALREADY_OWNED` (409)
+에러: `INSUFFICIENT_COINS` (409), `ITEM_ALREADY_OWNED` (409), `ITEM_GENDER_MISMATCH` (409, 내 체형용이 아닌 아바타 아이템이거나 아직 성별을 정하지 않음)
 
 중복 방지: 구매는 사용자 행 잠금 안에서 잔액 확인 → 차감 → `user_items` 생성 → `coin_transactions` 기록을 한 트랜잭션으로 처리하고, `user_items (user_id, item_id)` 유니크로 같은 아이템 이중 지급을 막습니다. 같은 요청이 연달아 와도 두 번째는 `ITEM_ALREADY_OWNED`를 받습니다.
 
@@ -1030,7 +1077,7 @@ users ──< room_members >── rooms ──< missions ──< proofs ──<
 | 테이블 | 주요 컬럼 | 비고 |
 |---|---|---|
 | user_auth_providers | id, user_id, provider(GOOGLE/KAKAO), provider_user_id, created_at | uq (provider, provider_user_id) |
-| users | id, email(uq, nullable), password_hash(nullable), nickname(uq), coins, avatar_hair/eyes/skin/top/bottom/shoes/hat, streak_current, streak_longest, last_streak_date, fcm_token, deleted_at, created_at | 탈퇴 시 익명화 보존 |
+| users | id, email(uq, nullable), password_hash(nullable), nickname(uq), gender(nullable), coins, avatar_hair/eyes/skin/top/bottom/shoes/hat, streak_current, streak_longest, last_streak_date, fcm_token, deleted_at, created_at | 탈퇴 시 익명화 보존 |
 | refresh_tokens | id, user_id, token_hash, expires_at | 로그아웃 시 삭제 |
 | rooms | id, name, description, is_public, invite_code(uq), owner_id, max_members, thumbnail_url, created_at | |
 | room_members | room_id, user_id, role(OWNER/MEMBER), joined_at | PK (room_id, user_id) |
@@ -1040,7 +1087,7 @@ users ──< room_members >── rooms ──< missions ──< proofs ──<
 | proof_votes | proof_id, voter_id, vote(APPROVE/REJECT), created_at | PK (proof_id, voter_id) |
 | proof_reactions | proof_id, user_id, emoji | PK (proof_id, user_id, emoji) |
 | proof_views | proof_id, user_id, viewed_at | 스토리 읽음 표시 |
-| items | id, name, type(AVATAR/FURNITURE), category, price, image_url, model_url, is_default, active | 시드 데이터 |
+| items | id, name, type(AVATAR/FURNITURE), category, price, image_url, model_url, is_default, active, code(uq, nullable), gender(nullable) | 시드 데이터 |
 | user_items | id, user_id, item_id, acquired_by(SHOP/DEFAULT), acquired_at | uq (user_id, item_id) |
 | coin_transactions | id, user_id, amount, balance_after, reason(MISSION_REWARD/STREAK_BONUS/PURCHASE), ref_id, created_at | |
 | room_decorations | id, room_id, item_id, owner_id, x, y, z, rotation | background는 rooms.background_item_id |
@@ -1103,6 +1150,7 @@ users ──< room_members >── rooms ──< missions ──< proofs ──<
 
 | 버전 | 날짜 | 내용 |
 |---|---|---|
+| v0.4 | 2026-11-20 | 아바타 성별(체형): 가입 `gender`, 3.7 성별 확정(1회), 프로필·로그인 응답에 `gender`, 체형별 기본 한 벌 지급. 실제 GLB 에셋 111종으로 아이템 교체(`code`, `gender`, S3 주소, 썸네일), 상점 체형 필터, 7.1.1 여러 아이템 조회, `ITEM_GENDER_MISMATCH`·`GENDER_ALREADY_SET`, 임시 아바타 아이템 환불(`REFUND`). 3.1 `hasPassword` |
 | v0.1 | 2026-11-05 | 초안 작성 |
 | v0.1.1 | 2026-11-08 | 공개 룸 목록 기본 정렬을 인기 점수로 변경, 점수 계산 규칙 추가 (4.1) |
 | v0.3.2 | 2026-11-16 | 소셜 로그인 2.5 추가(Google·Kakao ID 토큰 검증, user_auth_providers), 소셜 전용 계정 규칙, 미결정 #26 |

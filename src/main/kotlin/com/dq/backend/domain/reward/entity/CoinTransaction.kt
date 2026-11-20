@@ -10,7 +10,7 @@ import jakarta.persistence.Id
 import jakarta.persistence.Table
 import java.time.Instant
 
-enum class CoinReason { MISSION_REWARD, STREAK_BONUS, PURCHASE }
+enum class CoinReason { MISSION_REWARD, STREAK_BONUS, PURCHASE, REFUND }
 
 /** coin_transactions 테이블 (api.md 7장). 모든 코인 변동을 기록한다. */
 @Entity

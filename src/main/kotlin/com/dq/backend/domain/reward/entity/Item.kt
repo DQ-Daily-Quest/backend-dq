@@ -1,5 +1,6 @@
 package com.dq.backend.domain.reward.entity
 
+import com.dq.backend.domain.user.entity.Gender
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
@@ -49,6 +50,15 @@ class Item(
 
     @Column(nullable = false)
     val active: Boolean = true,
+
+    /** 에셋 고유 코드 (GLB 파일 이름). 가구 등 코드가 없는 아이템은 null */
+    @Column(unique = true, length = 60)
+    val code: String? = null,
+
+    /** 착용 가능한 체형. null = 공용(가구 포함) */
+    @Enumerated(EnumType.STRING)
+    @Column(length = 10)
+    val gender: Gender? = null,
 ) {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -56,4 +66,7 @@ class Item(
 
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now()
+
+    /** 이 체형의 사용자가 쓸 수 있는 아이템인지 (공용이면 항상 true) */
+    fun usableBy(userGender: Gender?): Boolean = gender == null || gender == userGender
 }

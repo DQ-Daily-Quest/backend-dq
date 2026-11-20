@@ -1,8 +1,10 @@
 package com.dq.backend.domain.user.dto
 
 import com.dq.backend.domain.user.entity.Avatar
+import com.dq.backend.domain.user.entity.Gender
 import com.dq.backend.domain.user.entity.User
 import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.NotNull
 import jakarta.validation.constraints.Size
 import java.time.Instant
 
@@ -36,6 +38,8 @@ data class UserMeResponse(
     val nickname: String,
     /** 비밀번호가 설정된 계정인지. 소셜 전용 계정은 false (비밀번호 변경 메뉴 숨김용) */
     val hasPassword: Boolean,
+    /** 아바타 체형. null 이면 아직 선택 전이라 앱이 성별 선택 화면을 띄운다 */
+    val gender: Gender?,
     val coins: Int,
     val avatar: AvatarDto,
     val streak: StreakDto,
@@ -48,6 +52,7 @@ data class UserMeResponse(
             email = user.email,
             nickname = user.nickname,
             hasPassword = user.hasPassword,
+            gender = user.gender,
             coins = user.coins,
             avatar = AvatarDto.from(user.avatar),
             streak = StreakDto(user.streakCurrent, user.streakLongest),
@@ -61,6 +66,7 @@ data class UserMeResponse(
 data class UserPublicResponse(
     val userId: Long,
     val nickname: String,
+    val gender: Gender?,
     val avatar: AvatarDto,
     val stats: UserStats,
 ) {
@@ -68,6 +74,7 @@ data class UserPublicResponse(
         fun from(user: User, stats: UserStats) = UserPublicResponse(
             userId = user.id,
             nickname = user.nickname,
+            gender = user.gender,
             avatar = AvatarDto.from(user.avatar),
             stats = stats,
         )
@@ -100,3 +107,6 @@ data class ChangePasswordRequest(
     @field:NotBlank @field:Size(min = 8, max = 64, message = "비밀번호는 8~64자여야 합니다.")
     val newPassword: String,
 )
+
+/** PUT /users/me/gender (api.md 3.7) — 한 번만 가능 */
+data class SetGenderRequest(@field:NotNull(message = "gender는 필수입니다. (MALE | FEMALE)") val gender: Gender?)

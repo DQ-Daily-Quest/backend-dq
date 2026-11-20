@@ -1,5 +1,6 @@
 package com.dq.backend.domain.auth.dto
 
+import com.dq.backend.domain.user.entity.Gender
 import com.dq.backend.domain.user.entity.User
 import jakarta.validation.constraints.Email
 import jakarta.validation.constraints.NotBlank
@@ -13,11 +14,13 @@ data class SignupRequest(
     val password: String,
     @field:NotBlank @field:Size(min = 2, max = 12, message = "닉네임은 2~12자여야 합니다.")
     val nickname: String,
+    /** 아바타 체형 (MALE | FEMALE). 보내면 가입과 동시에 확정되고, 생략하면 PUT /users/me/gender 로 한 번 정한다 (api.md 3.7) */
+    val gender: Gender? = null,
 )
 
-data class SignupResponse(val userId: Long, val email: String?, val nickname: String) {
+data class SignupResponse(val userId: Long, val email: String?, val nickname: String, val gender: Gender?) {
     companion object {
-        fun from(user: User) = SignupResponse(user.id, user.email, user.nickname)
+        fun from(user: User) = SignupResponse(user.id, user.email, user.nickname, user.gender)
     }
 }
 
@@ -40,10 +43,11 @@ data class TokenResponse(
 /** POST /auth/oauth/{provider} (api.md 2.5) */
 data class OAuthLoginRequest(@field:NotBlank val idToken: String)
 
-data class UserSummary(val userId: Long, val nickname: String, val avatarUrl: String?, val coins: Int) {
+/** gender 가 null 이면 앱은 성별 선택 화면을 먼저 띄운다 (api.md 3.7) */
+data class UserSummary(val userId: Long, val nickname: String, val avatarUrl: String?, val coins: Int, val gender: Gender?) {
     companion object {
         // avatarUrl: 아바타 이미지 합성은 클라이언트 담당이라 서버는 null 고정 (api.md 2.2 예시 유지)
-        fun from(user: User) = UserSummary(user.id, user.nickname, null, user.coins)
+        fun from(user: User) = UserSummary(user.id, user.nickname, null, user.coins, user.gender)
     }
 }
 

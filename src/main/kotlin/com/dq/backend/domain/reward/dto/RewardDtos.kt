@@ -7,6 +7,7 @@ import com.dq.backend.domain.reward.entity.Item
 import com.dq.backend.domain.reward.entity.ItemCategory
 import com.dq.backend.domain.reward.entity.ItemType
 import com.dq.backend.domain.reward.entity.UserItem
+import com.dq.backend.domain.user.entity.Gender
 import java.time.Instant
 
 /** 7.1 아이템 */
@@ -20,9 +21,14 @@ data class ItemResponse(
     val modelUrl: String?,
     val isDefault: Boolean,
     val owned: Boolean,
+    /** 에셋 코드 (GLB 파일 이름). 가구 등은 null */
+    val code: String?,
+    /** 착용 가능한 체형 (MALE | FEMALE). null = 공용 */
+    val gender: Gender?,
 ) {
     companion object {
-        fun from(i: Item, owned: Boolean) = ItemResponse(i.id, i.name, i.type, i.category, i.price, i.imageUrl, i.modelUrl, i.isDefault, owned)
+        fun from(i: Item, owned: Boolean) =
+            ItemResponse(i.id, i.name, i.type, i.category, i.price, i.imageUrl, i.modelUrl, i.isDefault, owned, i.code, i.gender)
     }
 }
 
@@ -40,10 +46,13 @@ data class MyItemResponse(
     val acquiredAt: Instant,
     val acquiredBy: AcquiredBy,
     val equipped: Boolean,
+    val code: String?,
+    val gender: Gender?,
 ) {
     companion object {
         fun from(i: Item, ui: UserItem, equipped: Boolean) = MyItemResponse(
             i.id, i.name, i.type, i.category, i.price, i.imageUrl, i.modelUrl, i.isDefault, true, ui.acquiredAt, ui.acquiredBy, equipped,
+            i.code, i.gender,
         )
     }
 }

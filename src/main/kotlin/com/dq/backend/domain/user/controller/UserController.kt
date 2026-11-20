@@ -3,6 +3,7 @@ package com.dq.backend.domain.user.controller
 import com.dq.backend.domain.user.dto.ChangePasswordRequest
 import com.dq.backend.domain.user.dto.FcmTokenRequest
 import com.dq.backend.domain.user.dto.UpdateMeRequest
+import com.dq.backend.domain.user.dto.SetGenderRequest
 import com.dq.backend.domain.user.dto.UserMeResponse
 import com.dq.backend.domain.user.dto.UserPublicResponse
 import com.dq.backend.domain.user.dto.WithdrawRequest
@@ -41,6 +42,11 @@ class UserController(private val userService: UserService) {
     @PatchMapping("/me")
     fun updateMe(@CurrentUser userId: Long, @Valid @RequestBody request: UpdateMeRequest): UserMeResponse =
         userService.updateMe(userId, request)
+
+    @Operation(summary = "성별(아바타 체형) 확정. 한 번만 가능하며 그 체형의 기본 한 벌이 지급·착용된다")
+    @PutMapping("/me/gender")
+    fun setGender(@CurrentUser userId: Long, @Valid @RequestBody request: SetGenderRequest): UserMeResponse =
+        userService.setGender(userId, requireNotNull(request.gender))
 
     @Operation(summary = "내 보유 아이템 (type, category 필터)")
     @GetMapping("/me/items")
