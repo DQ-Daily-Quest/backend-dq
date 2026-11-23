@@ -21,6 +21,8 @@ enum class ErrorCode(val status: HttpStatus, val message: String) {
     INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED, "이메일 또는 비밀번호가 올바르지 않습니다."),
     INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "유효하지 않은 Refresh Token입니다."),
     INVALID_OAUTH_TOKEN(HttpStatus.UNAUTHORIZED, "소셜 로그인 토큰이 유효하지 않습니다."),
+    INVALID_RESET_CODE(HttpStatus.BAD_REQUEST, "인증 코드가 올바르지 않거나 만료되었습니다."),
+    MAIL_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "메일을 보낼 수 없습니다. 잠시 후 다시 시도해 주세요."),
     NO_PASSWORD_SET(HttpStatus.CONFLICT, "소셜 로그인으로 가입한 계정이라 비밀번호가 없습니다."),
 
     // 사용자 (api.md 3장)

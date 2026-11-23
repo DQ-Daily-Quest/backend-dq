@@ -45,6 +45,14 @@ dq:
     fcm:
       # Firebase 서비스 계정 JSON 경로 (예: /app/secrets/firebase.json). 비우면 푸시는 로그로만 남는다.
       credentials-path: ${FCM_CREDENTIALS_PATH:}
+  mail:
+    # SMTP 발송 계정 (Gmail: 주소 + 앱 비밀번호 16자리). username 을 비우면 메일을 보내지 않는다
+    # (local: 로그로만 남김, prod: 비밀번호 재설정 요청이 503 MAIL_UNAVAILABLE).
+    host: ${MAIL_HOST:smtp.gmail.com}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    from-name: ${MAIL_FROM_NAME:Daily Quest}
   oauth:
     google:
       # 서버 검증용 웹 클라이언트 ID (Google Cloud 프로젝트 dq-daily-quest). 공개 값.

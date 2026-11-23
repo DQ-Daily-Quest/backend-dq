@@ -53,3 +53,23 @@ data class UserSummary(val userId: Long, val nickname: String, val avatarUrl: St
 
 /** POST /auth/refresh (api.md 2.3) */
 data class RefreshRequest(@field:NotBlank val refreshToken: String)
+
+/** POST /auth/password-reset/request (api.md 2.6) */
+data class PasswordResetRequest(
+    @field:NotBlank @field:Email(message = "이메일 형식이 아닙니다.")
+    val email: String,
+)
+
+/** POST /auth/password-reset/verify (api.md 2.7) */
+data class PasswordResetVerifyRequest(
+    @field:NotBlank val email: String,
+    @field:NotBlank val code: String,
+)
+
+/** POST /auth/password-reset/confirm (api.md 2.8) */
+data class PasswordResetConfirmRequest(
+    @field:NotBlank val email: String,
+    @field:NotBlank val code: String,
+    @field:NotBlank @field:Size(min = 8, max = 64, message = "비밀번호는 8~64자여야 합니다.")
+    val newPassword: String,
+)

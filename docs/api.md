@@ -1,6 +1,6 @@
 # Daily Quest API 명세서
 
-> 버전: v0.3 · 작성일: 2026-11-05 · 최종 수정: 2026-11-16 · 담당: 백엔드(임정원)
+> 버전: v0.5 · 작성일: 2026-11-05 · 최종 수정: 2026-11-23 · 담당: 백엔드(임정원)
 >
 > 기획 원본은 Manyfast 프로젝트 "Daily Quest (DQ)"의 기능명세서입니다. 이 문서는 그 결정을 API 계약으로 옮긴 것이며, 기획에서 아직 **미결정**인 수치는 12장에 모아 두고 본문에는 권장 기본값을 적었습니다 (표시: †).
 >
@@ -124,6 +124,9 @@ Authorization: Bearer {accessToken}
 | POST | `/auth/refresh` | 토큰 재발급 | |
 | POST | `/auth/logout` | 로그아웃 (Refresh Token 폐기) | 🔒 |
 | POST | `/auth/oauth/{provider}` | 소셜 로그인 (google \| kakao) | |
+| POST | `/auth/password-reset/request` | 비밀번호 재설정 인증 코드 메일 요청 | |
+| POST | `/auth/password-reset/verify` | 인증 코드 확인 | |
+| POST | `/auth/password-reset/confirm` | 인증 코드로 새 비밀번호 설정 | |
 
 ### 2.1 회원가입 `POST /auth/signup`
 
@@ -217,6 +220,48 @@ Authorization: Bearer {accessToken}
 - 연결 정보는 `user_auth_providers (provider, provider_user_id)`에 저장. 탈퇴 시 연결이 삭제되어 같은 소셜 계정으로 다시 로그인하면 새 계정이 만들어집니다.
 
 에러: `INVALID_OAUTH_TOKEN` (401), `VALIDATION_ERROR` (400, 지원하지 않는 provider)
+
+### 2.6 비밀번호 재설정 코드 요청 `POST /auth/password-reset/request`
+
+로그인 화면의 "비밀번호 찾기". 가입한 이메일로 **6자리 숫자 인증 코드**를 보냅니다. 로그인 없이 호출합니다.
+
+```json
+{ "email": "user@example.com" }
+```
+
+응답 `204` (본문 없음)
+
+- **가입 여부와 상관없이 항상 204** 입니다. 가입되지 않은 이메일, 소셜 전용 계정(비밀번호 없음), 탈퇴 계정에는 메일을 보내지 않지만 응답은 같습니다(가입 여부 노출 방지). 화면 문구는 "가입된 이메일이라면 인증 코드를 보냈어요" 를 권장합니다.
+- 코드는 **10분** 유효합니다. 새로 요청하면 이전 코드는 무효가 됩니다.
+- 같은 계정의 **1분 이내 재요청은 무시**됩니다(응답은 204, 메일은 안 감). "다시 보내기" 버튼은 60초 뒤에 켜 주세요.
+- 메일은 응답 뒤에 따로 발송되어 도착까지 몇 초 걸릴 수 있습니다. 스팸함 안내를 권장합니다.
+
+에러: `VALIDATION_ERROR` (400, 이메일 형식), `MAIL_UNAVAILABLE` (503, 서버 메일 계정 미설정)
+
+### 2.7 인증 코드 확인 `POST /auth/password-reset/verify`
+
+새 비밀번호 입력 화면으로 넘어가기 전에 코드가 맞는지만 확인합니다. 코드는 소모되지 않습니다. 코드와 새 비밀번호를 한 화면에서 받는다면 건너뛰고 2.8만 호출해도 됩니다.
+
+```json
+{ "email": "user@example.com", "code": "482913" }
+```
+
+응답 `204`
+
+에러: `INVALID_RESET_CODE` (400). 코드 불일치, 만료, 요청한 적 없음, 가입되지 않은 이메일을 구분하지 않습니다. **5번 틀리면 코드가 폐기**되어 2.6부터 다시 해야 합니다(2.7과 2.8의 실패를 합산).
+
+### 2.8 새 비밀번호 설정 `POST /auth/password-reset/confirm`
+
+```json
+{ "email": "user@example.com", "code": "482913", "newPassword": "N3wP@ssword" }
+```
+
+응답 `204`
+
+- `newPassword` 는 가입과 같은 규칙(8~64자)입니다.
+- 성공하면 코드는 폐기되고, 이 계정의 **Refresh Token 이 모두 폐기**됩니다(모든 기기 로그아웃). 자동 로그인되지 않으니 로그인 화면으로 보내 새 비밀번호로 로그인하게 합니다.
+
+에러: `INVALID_RESET_CODE` (400, 2.7과 동일), `VALIDATION_ERROR` (400, 비밀번호 길이)
 
 ---
 
@@ -1079,6 +1124,7 @@ users ──< room_members >── rooms ──< missions ──< proofs ──<
 | user_auth_providers | id, user_id, provider(GOOGLE/KAKAO), provider_user_id, created_at | uq (provider, provider_user_id) |
 | users | id, email(uq, nullable), password_hash(nullable), nickname(uq), gender(nullable), coins, avatar_hair/eyes/skin/top/bottom/shoes/hat, streak_current, streak_longest, last_streak_date, fcm_token, deleted_at, created_at | 탈퇴 시 익명화 보존 |
 | refresh_tokens | id, user_id, token_hash, expires_at | 로그아웃 시 삭제 |
+| password_reset_codes | id, user_id, code_hash, expires_at, sent_at, attempts | uq (user_id), 코드 원문 미저장 |
 | rooms | id, name, description, is_public, invite_code(uq), owner_id, max_members, thumbnail_url, created_at | |
 | room_members | room_id, user_id, role(OWNER/MEMBER), joined_at | PK (room_id, user_id) |
 | mission_templates | id, content, reward_coins, active | APP 미션 풀, 시드 데이터 |
@@ -1150,6 +1196,7 @@ users ──< room_members >── rooms ──< missions ──< proofs ──<
 
 | 버전 | 날짜 | 내용 |
 |---|---|---|
+| v0.5 | 2026-11-23 | 비밀번호 찾기 2.6~2.8 추가: 이메일 인증 코드(6자리, 10분, 5회) 요청·확인·새 비밀번호 설정, `INVALID_RESET_CODE`·`MAIL_UNAVAILABLE`, password_reset_codes |
 | v0.4 | 2026-11-20 | 아바타 성별(체형): 가입 `gender`, 3.7 성별 확정(1회), 프로필·로그인 응답에 `gender`, 체형별 기본 한 벌 지급. 실제 GLB 에셋 111종으로 아이템 교체(`code`, `gender`, S3 주소, 썸네일), 상점 체형 필터, 7.1.1 여러 아이템 조회, `ITEM_GENDER_MISMATCH`·`GENDER_ALREADY_SET`, 임시 아바타 아이템 환불(`REFUND`). 3.1 `hasPassword` |
 | v0.1 | 2026-11-05 | 초안 작성 |
 | v0.1.1 | 2026-11-08 | 공개 룸 목록 기본 정렬을 인기 점수로 변경, 점수 계산 규칙 추가 (4.1) |

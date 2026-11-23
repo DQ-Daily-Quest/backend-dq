@@ -30,6 +30,7 @@ curl http://localhost:8080/api/v1/health
 
 DB 접속 정보는 `application.yml`의 환경변수로 바꿀 수 있습니다: `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET`, `UPLOAD_DIR`.
 푸시 알림은 `FCM_CREDENTIALS_PATH`(Firebase 서비스 계정 JSON 경로)를 주면 FCM 으로, 없으면 로그로만 나갑니다.
+메일(비밀번호 재설정 코드)은 `MAIL_USERNAME`·`MAIL_PASSWORD`(Gmail 주소·앱 비밀번호)를 주면 SMTP 로, 없으면 로컬에서는 로그로만 나갑니다(코드는 DEBUG 로그).
 
 ## 배포
 

@@ -31,6 +31,8 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-security")
     implementation("org.springframework.boot:spring-boot-starter-validation")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
+    // 메일 발송 (비밀번호 재설정 코드). dq.mail.username 이 없으면 SMTP 를 쓰지 않는다
+    implementation("org.springframework.boot:spring-boot-starter-mail")
 
     // Kotlin
     implementation("org.jetbrains.kotlin:kotlin-reflect")

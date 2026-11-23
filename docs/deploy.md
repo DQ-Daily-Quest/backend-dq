@@ -156,6 +156,7 @@ docker compose -f compose.prod.yaml exec postgres psql -U dq dq                 
 - [ ] `.env` 는 서버에만, 커밋 금지. `JWT_SECRET` 은 로컬 기본값과 다르게
 - [ ] Swagger 는 `SWAGGER_ENABLED=false` (프론트가 볼 땐 잠깐 true 로 켰다가 끈다)
 - [ ] 푸시: Firebase 서비스 계정 JSON 을 `deploy/secrets/firebase.json` 에 두고 **컨테이너 사용자(uid 1001) 소유**로 만든다: `sudo chown -R 1001:1001 deploy/secrets && sudo chmod 700 deploy/secrets && sudo chmod 600 deploy/secrets/firebase.json`. `.env` 에 `FCM_CREDENTIALS_PATH=/app/secrets/firebase.json`. 기동 로그에 `FCM 푸시 활성화` 가 찍히면 정상
+- [ ] 메일: `.env` 에 `MAIL_USERNAME`(Gmail 주소), `MAIL_PASSWORD`(앱 비밀번호 16자리, 공백 없이)를 넣고 `./update.sh`. 기동 로그에 `메일 발송 활성화` 가 찍히면 정상. 없으면 비밀번호 재설정 요청이 503 으로 응답
 - [ ] 서버에는 git 자격 증명·배포 키가 없어야 정상 (배포 파일은 Actions 가 SSM 으로 전달)
 - [ ] GHCR 패키지는 쓰지 않음: 조직 설정 Packages → Container creation 의 Public 허용은 다시 끈다
 - [ ] Free 플랜 만료일(가입 후 6개월) 전에 유료 전환 여부 결정
