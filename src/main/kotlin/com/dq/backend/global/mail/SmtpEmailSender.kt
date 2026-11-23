@@ -2,10 +2,6 @@ package com.dq.backend.global.mail
 
 import jakarta.annotation.PreDestroy
 import org.slf4j.LoggerFactory
-import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression
-import org.springframework.boot.context.properties.EnableConfigurationProperties
-import org.springframework.context.annotation.Bean
-import org.springframework.context.annotation.Configuration
 import org.springframework.mail.javamail.JavaMailSenderImpl
 import org.springframework.mail.javamail.MimeMessageHelper
 import java.util.concurrent.LinkedBlockingQueue
@@ -69,15 +65,4 @@ class SmtpEmailSender(private val props: MailProperties) : EmailSender {
     }
 
     companion object { private const val QUEUE_CAPACITY = 200 }
-}
-
-@Configuration
-@EnableConfigurationProperties(MailProperties::class)
-@ConditionalOnExpression("'\${dq.mail.username:}' != ''")
-class SmtpEmailConfig {
-    @Bean
-    fun smtpEmailSender(props: MailProperties): EmailSender {
-        LoggerFactory.getLogger(SmtpEmailConfig::class.java).info("메일 발송 활성화 (host={}, port={})", props.host, props.port)
-        return SmtpEmailSender(props)
-    }
 }
