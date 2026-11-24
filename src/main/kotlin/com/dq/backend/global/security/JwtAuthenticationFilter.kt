@@ -9,6 +9,8 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority
 import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource
 import org.springframework.stereotype.Component
+import org.springframework.util.AntPathMatcher
+import com.dq.backend.global.config.SecurityConfig
 import org.springframework.web.filter.OncePerRequestFilter
 
 /**
@@ -16,12 +18,21 @@ import org.springframework.web.filter.OncePerRequestFilter
  * 토큰이 없으면 통과(공개 경로는 SecurityConfig가 허용, 보호 경로는 401).
  * 토큰이 만료됐으면 즉시 401 TOKEN_EXPIRED 를 내려 클라이언트가 refresh 하도록 한다.
  * 탈퇴한 사용자의 (아직 유효한) 토큰은 401 UNAUTHORIZED — 앱이 로그인 화면으로 보내도록.
+ * 공개 경로(로그인, 토큰 재발급 등)에서는 토큰을 아예 보지 않는다. 앱이 모든 요청에 헤더를 붙여도,
+ * 만료된 Access Token 때문에 재발급이나 로그인이 401 로 막히지 않게 하기 위해서다.
  */
 @Component
 class JwtAuthenticationFilter(
     private val jwtProvider: JwtProvider,
     private val userRepository: UserRepository,
 ) : OncePerRequestFilter() {
+
+    private val pathMatcher = AntPathMatcher()
+
+    override fun shouldNotFilter(request: HttpServletRequest): Boolean {
+        val path = request.requestURI.removePrefix(request.contextPath)
+        return SecurityConfig.PUBLIC_PATHS.any { pathMatcher.match(it, path) }
+    }
 
     override fun doFilterInternal(request: HttpServletRequest, response: HttpServletResponse, chain: FilterChain) {
         val token = resolveToken(request)

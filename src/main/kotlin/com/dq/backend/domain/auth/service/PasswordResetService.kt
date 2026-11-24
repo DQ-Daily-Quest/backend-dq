@@ -3,6 +3,7 @@ package com.dq.backend.domain.auth.service
 import com.dq.backend.domain.auth.entity.PasswordResetCode
 import com.dq.backend.domain.auth.repository.PasswordResetCodeRepository
 import com.dq.backend.domain.user.entity.User
+import com.dq.backend.domain.user.support.AccountRules
 import com.dq.backend.domain.user.repository.UserRepository
 import com.dq.backend.global.error.BusinessException
 import com.dq.backend.global.error.ErrorCode
@@ -71,6 +72,7 @@ class PasswordResetService(
 
     @Transactional(noRollbackFor = [BusinessException::class])
     fun confirm(email: String, code: String, newPassword: String) {
+        AccountRules.requireNewPassword(newPassword) // 코드 확인보다 먼저: 형식 오류로 시도 횟수를 쓰지 않게
         val (user, resetCode) = check(email, code)
         user.passwordHash = requireNotNull(passwordEncoder.encode(newPassword))
         codeRepository.delete(resetCode)
@@ -95,7 +97,7 @@ class PasswordResetService(
     }
 
     private fun findResettableUser(email: String): User? =
-        userRepository.findByEmail(email.trim())?.takeIf { !it.isDeleted && it.hasPassword }
+        userRepository.findByEmail(AccountRules.normalizeEmail(email))?.takeIf { !it.isDeleted && it.hasPassword }
 
     private fun hash(userId: Long, code: String): String =
         MessageDigest.getInstance("SHA-256").digest("$userId:$code".toByteArray(Charsets.UTF_8))
