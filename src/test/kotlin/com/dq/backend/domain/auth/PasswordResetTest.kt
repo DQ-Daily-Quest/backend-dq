@@ -113,16 +113,30 @@ class PasswordResetTest {
     }
 
     @Test
-    fun `다섯 번 틀리면 코드가 폐기되어 맞는 코드도 통하지 않는다`() {
+    fun `다섯 번 틀리면 코드가 잠겨 맞는 코드도 통하지 않고 15분 동안 새 코드를 받을 수 없다`() {
         val email = newAccount()
         request(email).andExpect { status { isNoContent() } }
         val code = mail.codeFor(email)!!
         repeat(4) { confirm(email, wrong(code)).andExpect { status { isBadRequest() } } }
         assertEquals(4, codeRepository.findByUserId(userId(email))!!.attempts) // 실패해도 횟수는 저장된다
         verify(email, wrong(code)).andExpect { status { isBadRequest() } }
-        assertNull(codeRepository.findByUserId(userId(email)))
+        assertEquals(5, codeRepository.findByUserId(userId(email))!!.attempts)
         confirm(email, code).andExpect { status { isBadRequest() }; jsonPath("$.code") { value("INVALID_RESET_CODE") } }
-        login(email, "P@ssw0rd!").andExpect { status { isOk() } }
+        assertEquals(5, codeRepository.findByUserId(userId(email))!!.attempts) // 잠긴 뒤에는 횟수가 더 오르지 않는다
+
+        // 잠긴 직후와 1분 뒤의 재요청은 무시된다 (예전에는 바로 새 코드가 나가 무한 추측이 가능했다)
+        request(email).andExpect { status { isNoContent() } }
+        codeRepository.findByUserId(userId(email))!!.let { it.sentAt = Instant.now().minusSeconds(120); codeRepository.save(it) }
+        request(email).andExpect { status { isNoContent() } }
+        assertEquals(1, mail.countFor(email))
+        confirm(email, code).andExpect { status { isBadRequest() } }
+
+        // 15분이 지나면 새 코드를 받아 정상적으로 바꿀 수 있다
+        codeRepository.findByUserId(userId(email))!!.let { it.sentAt = Instant.now().minusSeconds(901); codeRepository.save(it) }
+        request(email).andExpect { status { isNoContent() } }
+        assertEquals(2, mail.countFor(email))
+        confirm(email, mail.codeFor(email)!!).andExpect { status { isNoContent() } }
+        login(email, "P@ssw0rd!").andExpect { status { isUnauthorized() } }
     }
 
     @Test
@@ -149,7 +163,6 @@ class PasswordResetTest {
         val code = mail.codeFor(email)!!
         codeRepository.findByUserId(userId(email))!!.let { it.expiresAt = Instant.now().minusSeconds(1); codeRepository.save(it) }
         confirm(email, code).andExpect { status { isBadRequest() }; jsonPath("$.code") { value("INVALID_RESET_CODE") } }
-        assertNull(codeRepository.findByUserId(userId(email)))
         login(email, "P@ssw0rd!").andExpect { status { isOk() } }
     }
 }
