@@ -13,6 +13,9 @@ spring:
     enabled: false
 
 dq:
+  push:
+    # 테스트는 푸시를 호출한 스레드에서 바로 보낸다 (보낸 직후 기록을 검사하기 위해)
+    async: false
   jwt:
     secret: test-secret-key-for-unit-tests-at-least-32-bytes-long
     access-token-expiry-seconds: 1800
