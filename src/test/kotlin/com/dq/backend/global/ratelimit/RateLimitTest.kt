@@ -16,6 +16,8 @@ import kotlin.test.Test
 class RateLimitTest {
 
     @Autowired lateinit var mockMvc: MockMvc
+    @Autowired lateinit var userRepository: com.dq.backend.domain.user.repository.UserRepository
+    @Autowired lateinit var codeRepository: com.dq.backend.domain.auth.repository.PasswordResetCodeRepository
     private val json = MediaType.APPLICATION_JSON
     private fun from(ip: String) = RequestPostProcessor { it.remoteAddr = ip; it }
 
@@ -26,11 +28,12 @@ class RateLimitTest {
         mockMvc.post("/api/v1/auth/login") { with(from(ip)); contentType = json; content = """{"email":"$email","password":"$password"}""" }
 
     @Test
-    fun `같은 IP 에서 가입을 60번 넘게 하면 429 이고 다른 IP 와 다른 API 는 영향이 없다`() {
-        repeat(60) { signup("not-an-email", "x", "10.0.0.1").andExpect { status { isBadRequest() } } } // 실패한 요청도 센다
+    fun `같은 IP 에서 가입을 300번 넘게 하면 429 이고 다른 IP 와 다른 API 는 영향이 없다`() {
+        repeat(300) { signup("not-an-email", "x", "10.0.0.1").andExpect { status { isBadRequest() } } } // 실패한 요청도 센다
         signup("rl1@limit.test", "rl1", "10.0.0.1").andExpect {
             status { isTooManyRequests() }
             jsonPath("$.code") { value("TOO_MANY_REQUESTS") }
+            jsonPath("$.timestamp") { exists() } // 필터가 쓰는 에러도 표준 모양
             header { exists("Retry-After") }
         }
         signup("rl1@limit.test", "rl1", "10.0.0.2").andExpect { status { isCreated() } }
@@ -52,6 +55,23 @@ class RateLimitTest {
         // 가입되지 않은 이메일도 똑같이 막혀 가입 여부가 드러나지 않는다
         repeat(10) { login("nobody@limit.test", "wrong-password", "10.1.3.1").andExpect { status { isUnauthorized() } } }
         login("nobody@limit.test", "wrong-password", "10.1.3.1").andExpect { status { isTooManyRequests() } }
+    }
+
+    @Test
+    fun `비밀번호를 재설정하면 로그인 잠금이 풀린다`() {
+        signup("forgot@limit.test", "forgot", "10.3.0.1").andExpect { status { isCreated() } }
+        repeat(10) { login("forgot@limit.test", "wrong-password", "10.3.0.1").andExpect { status { isUnauthorized() } } }
+        login("forgot@limit.test", "P@ssw0rd!", "10.3.0.1").andExpect { status { isTooManyRequests() } }
+
+        val userId = userRepository.findByEmail("forgot@limit.test")!!.id
+        mockMvc.post("/api/v1/auth/password-reset/request") { with(from("10.3.0.1")); contentType = json; content = """{"email":"forgot@limit.test"}""" }
+            .andExpect { status { isNoContent() } }
+        // 메일을 받을 수 없으니 코드 해시를 아는 값으로 바꿔 넣는다 (서비스와 같은 규칙: sha256("userId:code"))
+        val hash = java.security.MessageDigest.getInstance("SHA-256").digest("$userId:123456".toByteArray()).joinToString("") { "%02x".format(it) }
+        codeRepository.findByUserId(userId)!!.let { it.codeHash = hash; codeRepository.save(it) }
+        mockMvc.post("/api/v1/auth/password-reset/confirm") { with(from("10.3.0.1")); contentType = json; content = """{"email":"forgot@limit.test","code":"123456","newPassword":"N3wP@ssw0rd"}""" }
+            .andExpect { status { isNoContent() } }
+        login("forgot@limit.test", "N3wP@ssw0rd", "10.3.0.1").andExpect { status { isOk() } }
     }
 
     @Test
