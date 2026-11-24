@@ -6,7 +6,9 @@ import org.springframework.context.annotation.Configuration
 import org.springframework.stereotype.Service
 import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer
+import java.io.InputStream
 import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.nio.file.Path
 import java.nio.file.Paths
 
@@ -22,6 +24,14 @@ class LocalStorageService(private val props: UploadProperties) : StorageService 
         require(target.startsWith(root)) { "잘못된 저장 경로" }
         Files.createDirectories(target.parent)
         Files.write(target, bytes)
+        return "${props.baseUrl.trimEnd('/')}/$key"
+    }
+
+    override fun store(key: String, input: InputStream, size: Long, contentType: String): String {
+        val target = root.resolve(key).normalize()
+        require(target.startsWith(root)) { "잘못된 저장 경로" }
+        Files.createDirectories(target.parent)
+        Files.copy(input, target, StandardCopyOption.REPLACE_EXISTING)
         return "${props.baseUrl.trimEnd('/')}/$key"
     }
 }

@@ -179,4 +179,31 @@ class DecorFlowTest {
         val avail = parse(mockMvc.get("/api/v1/rooms/$roomId/decorations/available") { header("Authorization", "Bearer $owner") }.andReturn().response.contentAsString)
         assertEquals(setOf("t_room_16x16", "t_rug"), avail.toList().map { it.get("item").get("code").asString() }.toSet())
     }
+
+    @Test
+    fun `보내지 않은 항목은 그대로 두고 null 과 빈 목록은 비운다`() {
+        val owner = user("part")
+        val roomId = room(owner)
+        val floor = itemId("기본 방"); val rug = itemId("테스트 러그")
+        buy(owner, "테스트 러그")
+        fun put(body: String) = mockMvc.put("/api/v1/rooms/$roomId/decorations") { header("Authorization", "Bearer $owner"); contentType = json; content = body }
+
+        put("""{"backgroundItemId":$floor,"placements":[{"itemId":$rug,"x":0.5,"y":0.5}]}""").andExpect { status { isOk() } }
+        // 가구만 보내면 배경은 유지된다 (예전에는 배경이 지워졌다)
+        put("""{"placements":[{"itemId":$rug,"x":0.25,"y":0.25}]}""").andExpect {
+            status { isOk() }; jsonPath("$.background.itemId") { value(floor) }; jsonPath("$.placements[0].x") { value(0.25) }
+        }
+        // 배경만 보내면 가구는 유지된다
+        put("""{"backgroundItemId":$floor}""").andExpect { status { isOk() }; jsonPath("$.placements.length()") { value(1) } }
+        put("""{"backgroundItemId":$floor,"placements":null}""").andExpect { status { isOk() }; jsonPath("$.placements.length()") { value(1) } }
+        // 아무것도 안 보내도 오류 없이 그대로
+        put("""{}""").andExpect { status { isOk() }; jsonPath("$.background.itemId") { value(floor) }; jsonPath("$.placements.length()") { value(1) } }
+        // 명시적으로 비우기
+        put("""{"backgroundItemId":null}""").andExpect { status { isOk() }; jsonPath("$.background") { value(null) }; jsonPath("$.placements.length()") { value(1) } }
+        put("""{"placements":[]}""").andExpect { status { isOk() }; jsonPath("$.placements.length()") { value(0) } }
+        mockMvc.get("/api/v1/rooms/$roomId/decorations") { header("Authorization", "Bearer $owner") }
+            .andExpect { status { isOk() }; jsonPath("$.background") { value(null) }; jsonPath("$.placements.length()") { value(0) } }
+        // 잘못된 배경은 여전히 거절
+        put("""{"backgroundItemId":$rug}""").andExpect { status { isBadRequest() } }
+    }
 }

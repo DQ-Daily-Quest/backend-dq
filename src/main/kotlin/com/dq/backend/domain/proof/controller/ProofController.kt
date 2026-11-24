@@ -40,7 +40,7 @@ class ProofController(
     private val uploadService: UploadService,
 ) {
 
-    @Operation(summary = "파일 업로드 (jpg/png/webp 10MB, mp4 50MB). purpose = PROOF | ROOM_THUMBNAIL")
+    @Operation(summary = "파일 업로드 (jpg/png/webp 10MB, mp4 10MB). purpose = PROOF | ROOM_THUMBNAIL")
     @PostMapping("/uploads", consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
     @ResponseStatus(HttpStatus.CREATED)
     fun upload(

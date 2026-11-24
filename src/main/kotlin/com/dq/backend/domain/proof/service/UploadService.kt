@@ -16,14 +16,14 @@ import javax.imageio.ImageIO
 
 /**
  * 파일 업로드 (api.md 6.1). 이미지는 썸네일(최대 400px)을 함께 만든다.
- * 한도: 이미지 10MB(12장 #14 기본안), 영상 50MB(후순위).
+ * 한도: 이미지 10MB(12장 #14 기본안), 영상 10MB.
  */
 @Service
 class UploadService(private val storage: StorageService) {
 
     companion object {
         const val IMAGE_MAX_BYTES = 10L * 1024 * 1024
-        const val VIDEO_MAX_BYTES = 50L * 1024 * 1024
+        const val VIDEO_MAX_BYTES = 10L * 1024 * 1024 // api.md 6.1. 5초 영상은 보통 1~2MB
         const val THUMB_MAX_PX = 400
 
         /** 이보다 큰 해상도는 받지 않는다 (작은 파일로 위장한 초대형 이미지가 메모리를 다 쓰는 것을 막는다). 1억 화소 = 최신 폰 최고 해상도 수준 */
@@ -50,8 +50,9 @@ class UploadService(private val storage: StorageService) {
                 UploadResponse(url, thumbUrl, MediaType.IMAGE, decoded?.width, decoded?.height)
             }
             contentType in VIDEO_TYPES -> {
-                if (file.size > VIDEO_MAX_BYTES) throw BusinessException(ErrorCode.FILE_TOO_LARGE, "영상은 최대 50MB입니다.")
-                val url = storage.store("$keyPrefix.${VIDEO_TYPES.getValue(contentType)}", file.bytes, contentType)
+                if (file.size > VIDEO_MAX_BYTES) throw BusinessException(ErrorCode.FILE_TOO_LARGE, "영상은 최대 10MB입니다.")
+                // 영상은 메모리에 통째로 올리지 않고 흘려보낸다
+                val url = file.inputStream.use { storage.store("$keyPrefix.${VIDEO_TYPES.getValue(contentType)}", it, file.size, contentType) }
                 UploadResponse(url, null, MediaType.VIDEO, null, null)
             }
             else -> throw BusinessException(ErrorCode.UNSUPPORTED_MEDIA_TYPE, "jpg, png, webp, mp4만 업로드할 수 있습니다.")
@@ -75,7 +76,10 @@ class UploadService(private val storage: StorageService) {
                 if (w.toLong() * h > IMAGE_MAX_PIXELS) throw BusinessException(ErrorCode.FILE_TOO_LARGE, "이미지 해상도가 너무 큽니다.")
                 val step = maxOf(1, maxOf(w, h) / (THUMB_MAX_PX * 2))
                 val param = reader.defaultReadParam.apply { setSourceSubsampling(step, step, 0, 0) }
-                return Decoded(reader.read(0, param), w, h)
+                // 폰 사진은 EXIF 방향 값만 적고 픽셀은 눕혀 저장하는 경우가 많다. 썸네일은 픽셀을 돌려 두고, 크기도 보이는 방향으로 알려 준다.
+                val orientation = ExifOrientation.read(bytes)
+                val image = ExifOrientation.apply(reader.read(0, param), orientation)
+                return if (ExifOrientation.swapsDimensions(orientation)) Decoded(image, h, w) else Decoded(image, w, h)
             } catch (e: BusinessException) {
                 throw e
             } catch (e: Exception) {
@@ -92,6 +96,8 @@ class UploadService(private val storage: StorageService) {
         val h = maxOf(1, (src.height * scale).toInt())
         val out = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB)
         out.createGraphics().apply {
+            color = java.awt.Color.WHITE // 투명 PNG 가 검은 배경으로 나오지 않게
+            fillRect(0, 0, w, h)
             drawImage(src.getScaledInstance(w, h, java.awt.Image.SCALE_SMOOTH), 0, 0, null)
             dispose()
         }

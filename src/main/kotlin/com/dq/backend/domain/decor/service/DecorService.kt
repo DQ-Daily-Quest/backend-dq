@@ -55,29 +55,33 @@ class DecorService(
         val memberIds = roomMemberRepository.findAllByIdRoomIdOrderByJoinedAtAsc(roomId).map { it.userId }
         val ownersByItem = ownersByItem(memberIds) // itemId -> 보유 멤버 목록
 
-        // 배경
-        request.backgroundItemId?.let { bgId ->
-            val bg = furniture(bgId)
-            if (bg.category !in BACKGROUND_CATEGORIES) throw BusinessException(ErrorCode.VALIDATION_ERROR, "배경은 WALL 또는 FLOOR 아이템이어야 합니다.")
-            if (ownersByItem[bgId].isNullOrEmpty()) throw BusinessException(ErrorCode.ITEM_NOT_OWNED_IN_ROOM, "${bg.name}을(를) 보유한 멤버가 없습니다.")
+        // 배경: 키를 보내지 않았으면(null) 그대로 둔다. Optional.empty = 배경 없음
+        request.backgroundItemId?.let { requested ->
+            requested.ifPresent { bgId ->
+                val bg = furniture(bgId)
+                if (bg.category !in BACKGROUND_CATEGORIES) throw BusinessException(ErrorCode.VALIDATION_ERROR, "배경은 WALL 또는 FLOOR 아이템이어야 합니다.")
+                if (ownersByItem[bgId].isNullOrEmpty()) throw BusinessException(ErrorCode.ITEM_NOT_OWNED_IN_ROOM, "${bg.name}을(를) 보유한 멤버가 없습니다.")
+            }
+            room.backgroundItemId = requested.orElse(null)
         }
 
-        // 배치: 아이템별 보유자 수만큼만 허용, owner 는 요청자 우선 그 다음 보유자 순서대로
-        val items = itemRepository.findAllById(request.placements.map { it.itemId }.distinct()).associateBy { it.id }
-        val used = mutableMapOf<Long, Int>()
-        val rows = request.placements.map { p ->
-            val item = items[p.itemId]?.takeIf { it.active && it.type == ItemType.FURNITURE }
-                ?: throw NotFoundException(ErrorCode.ITEM_NOT_FOUND, "가구 아이템이 아닙니다: ${p.itemId}")
-            val owners = ownersByItem[p.itemId].orEmpty().sortedBy { if (it == userId) 0 else 1 }
-            val n = used.getOrDefault(p.itemId, 0)
-            if (n >= owners.size) throw BusinessException(ErrorCode.ITEM_NOT_OWNED_IN_ROOM, "${item.name}은(는) 멤버 보유 수(${owners.size})를 넘겨 배치할 수 없습니다.")
-            used[p.itemId] = n + 1
-            RoomDecoration(roomId = roomId, itemId = p.itemId, ownerId = owners[n], x = p.x, y = p.y, z = p.z, rotation = p.rotation)
+        // 배치: 키를 보내지 않았으면 그대로 둔다. 보냈으면 전체 교체.
+        // 아이템별 보유자 수만큼만 허용, owner 는 요청자 우선 그 다음 보유자 순서대로
+        request.placements?.let { placements ->
+            val items = itemRepository.findAllById(placements.map { it.itemId }.distinct()).associateBy { it.id }
+            val used = mutableMapOf<Long, Int>()
+            val rows = placements.map { p ->
+                val item = items[p.itemId]?.takeIf { it.active && it.type == ItemType.FURNITURE }
+                    ?: throw NotFoundException(ErrorCode.ITEM_NOT_FOUND, "가구 아이템이 아닙니다: ${p.itemId}")
+                val owners = ownersByItem[p.itemId].orEmpty().sortedBy { if (it == userId) 0 else 1 }
+                val n = used.getOrDefault(p.itemId, 0)
+                if (n >= owners.size) throw BusinessException(ErrorCode.ITEM_NOT_OWNED_IN_ROOM, "${item.name}은(는) 멤버 보유 수(${owners.size})를 넘겨 배치할 수 없습니다.")
+                used[p.itemId] = n + 1
+                RoomDecoration(roomId = roomId, itemId = p.itemId, ownerId = owners[n], x = p.x, y = p.y, z = p.z, rotation = p.rotation)
+            }
+            decorationRepository.deleteAllByRoomId(roomId)
+            decorationRepository.saveAll(rows)
         }
-
-        decorationRepository.deleteAllByRoomId(roomId)
-        decorationRepository.saveAll(rows)
-        room.backgroundItemId = request.backgroundItemId
         room.decorUpdatedAt = Instant.now()
         room.decorUpdatedBy = userId
         return toResponse(room)
