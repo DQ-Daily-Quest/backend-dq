@@ -59,6 +59,10 @@ class Item(
     @Enumerated(EnumType.STRING)
     @Column(length = 10)
     val gender: Gender? = null,
+
+    /** 상점용 512×512 썸네일. 없으면 클라이언트가 imageUrl 로 대신한다 */
+    @Column(name = "thumbnail_url", length = 512)
+    val thumbnailUrl: String? = null,
 ) {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
