@@ -22,6 +22,7 @@ import com.dq.backend.global.error.ErrorCode
 import com.dq.backend.global.error.ForbiddenException
 import com.dq.backend.global.error.NotFoundException
 import org.springframework.data.domain.PageRequest
+import org.springframework.data.domain.Sort
 import org.springframework.data.repository.findByIdOrNull
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -42,6 +43,9 @@ class MissionService(
     companion object {
         const val MAX_PAGE_SIZE = 100
         val DEFAULT_MEMBER_MISSION_DURATION: Duration = Duration.ofDays(7) // 12장 #11 기본안
+
+        /** 멤버 미션 마감 상한. 없으면 수십 년 뒤 마감인 미션이 진행 중 목록에 영원히 남는다 */
+        val MAX_MEMBER_MISSION_DURATION: Duration = Duration.ofDays(30)
     }
 
     /** 5.1 룸 미션 목록. status: ACTIVE(기본) | EXPIRED | ALL, type: APP | MEMBER | 생략 */
@@ -59,7 +63,10 @@ class MissionService(
                 .getOrElse { throw BusinessException(ErrorCode.VALIDATION_ERROR, "type은 APP 또는 MEMBER여야 합니다.") }
         }
         if (activeFlag != false && missionType != MissionType.MEMBER) appMissionService.getOrCreateToday(roomId) // 오늘 미션 보장
-        val pageable = PageRequest.of(page.coerceAtLeast(0), size.coerceIn(1, MAX_PAGE_SIZE))
+        // 진행 중: 마감이 가까운 것부터. 마감·전체: 최근 것부터 (오래된 방에서 어제 미션이 뒤 페이지로 밀리지 않게)
+        val sort = if (activeFlag == true) Sort.by(Sort.Order.asc("dueAt"), Sort.Order.desc("createdAt"), Sort.Order.desc("id"))
+        else Sort.by(Sort.Order.desc("dueAt"), Sort.Order.desc("createdAt"), Sort.Order.desc("id"))
+        val pageable = PageRequest.of(page.coerceAtLeast(0), size.coerceIn(1, MAX_PAGE_SIZE), sort)
         val result = missionRepository.findByRoom(roomId, missionType, activeFlag, Instant.now(), pageable)
         return PageResponse(
             content = toResponses(userId, result.content),
@@ -81,9 +88,10 @@ class MissionService(
         requireRoom(roomId)
         requireMember(roomId, userId)
         if (request.rewardCoins % 10 != 0) throw BusinessException(ErrorCode.VALIDATION_ERROR, "rewardCoins는 10단위여야 합니다.")
+        val content = content(request.content)
         val now = Instant.now()
         val dueAt = request.dueAt ?: now.plus(DEFAULT_MEMBER_MISSION_DURATION)
-        if (!dueAt.isAfter(now)) throw BusinessException(ErrorCode.VALIDATION_ERROR, "dueAt은 미래 시각이어야 합니다.")
+        requireDueAt(dueAt, now)
         request.assigneeUserId?.let { assignee ->
             if (assignee == userId) throw BusinessException(ErrorCode.VALIDATION_ERROR, "본인을 대상으로 지정할 수 없습니다.")
             if (!roomMemberRepository.existsByIdRoomIdAndIdUserId(roomId, assignee)) throw NotFoundException(ErrorCode.NOT_A_MEMBER)
@@ -92,7 +100,7 @@ class MissionService(
             Mission(
                 roomId = roomId,
                 type = MissionType.MEMBER,
-                content = request.content.trim(),
+                content = content,
                 rewardType = RewardType.COIN,
                 dueAt = dueAt,
                 rewardCoins = request.rewardCoins,
@@ -123,10 +131,10 @@ class MissionService(
         val mission = getMission(missionId)
         if (mission.isApp()) throw BusinessException(ErrorCode.APP_MISSION_IMMUTABLE)
         if (mission.createdBy != userId) throw ForbiddenException()
-        if (proofStats.hasAnyProof(missionId)) throw BusinessException(ErrorCode.MISSION_HAS_PROOFS)
-        request.content?.let { mission.content = it.trim() }
+        if (proofStats.hasLiveProof(missionId)) throw BusinessException(ErrorCode.MISSION_HAS_PROOFS)
+        request.content?.let { mission.content = content(it) }
         request.dueAt?.let {
-            if (!it.isAfter(Instant.now())) throw BusinessException(ErrorCode.VALIDATION_ERROR, "dueAt은 미래 시각이어야 합니다.")
+            requireDueAt(it, Instant.now())
             mission.dueAt = it
         }
         return toResponses(userId, listOf(mission)).first()
@@ -139,8 +147,21 @@ class MissionService(
         if (mission.isApp()) throw BusinessException(ErrorCode.APP_MISSION_IMMUTABLE)
         val room = requireRoom(mission.roomId)
         if (mission.createdBy != userId && !room.isOwner(userId)) throw ForbiddenException()
-        if (proofStats.hasAnyProof(missionId)) throw BusinessException(ErrorCode.MISSION_HAS_PROOFS)
+        if (proofStats.hasLiveProof(missionId)) throw BusinessException(ErrorCode.MISSION_HAS_PROOFS)
+        proofStats.deleteProofsOf(missionId) // 거절·만료된 인증만 남은 미션은 지울 수 있다. 그 인증도 함께 지운다
         missionRepository.delete(mission)
+    }
+
+    /** 앞뒤 공백을 뗀 뒤의 길이로 검사한다 (공백만 보내 빈 제목이 저장되는 것을 막는다). */
+    private fun content(raw: String): String = raw.trim().also {
+        if (it.length < 2) throw BusinessException(ErrorCode.VALIDATION_ERROR, "미션 내용은 2~100자여야 합니다.")
+    }
+
+    private fun requireDueAt(dueAt: Instant, now: Instant) {
+        if (!dueAt.isAfter(now)) throw BusinessException(ErrorCode.VALIDATION_ERROR, "dueAt은 미래 시각이어야 합니다.")
+        if (dueAt.isAfter(now.plus(MAX_MEMBER_MISSION_DURATION))) {
+            throw BusinessException(ErrorCode.VALIDATION_ERROR, "dueAt은 ${MAX_MEMBER_MISSION_DURATION.toDays()}일 이내여야 합니다.")
+        }
     }
 
     /** 5.7 내 룸 전체의 진행 중 미션 (룸별 그룹) */
