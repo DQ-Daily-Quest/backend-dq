@@ -18,6 +18,7 @@ import com.dq.backend.domain.user.support.AccountRules
 import com.dq.backend.domain.user.repository.UserRepository
 import com.dq.backend.global.error.BusinessException
 import com.dq.backend.global.error.ErrorCode
+import com.dq.backend.global.ratelimit.LoginAttemptGuard
 import com.dq.backend.global.security.JwtProvider
 import org.springframework.data.repository.findByIdOrNull
 import org.springframework.security.crypto.password.PasswordEncoder
@@ -33,6 +34,7 @@ class AuthService(
     private val defaultItemService: DefaultItemService,
     private val authProviderRepository: UserAuthProviderRepository,
     private val oauthVerifier: OAuthIdTokenVerifier,
+    private val loginAttemptGuard: LoginAttemptGuard,
 ) {
 
     @Transactional
@@ -55,12 +57,15 @@ class AuthService(
 
     @Transactional
     fun login(request: LoginRequest): TokenResponse {
-        val user = userRepository.findByEmail(AccountRules.normalizeEmail(request.email))?.takeIf { !it.isDeleted }
-            ?: throw BusinessException(ErrorCode.INVALID_CREDENTIALS)
-        val hash = user.passwordHash ?: throw BusinessException(ErrorCode.INVALID_CREDENTIALS) // 소셜 전용 계정
-        if (!AccountRules.passwordFits(request.password) || !passwordEncoder.matches(request.password, hash)) {
+        val email = AccountRules.normalizeEmail(request.email)
+        loginAttemptGuard.check(email) // 10분 안에 10번 틀린 이메일은 429
+        val user = userRepository.findByEmail(email)?.takeIf { !it.isDeleted }
+        val hash = user?.passwordHash // 소셜 전용 계정은 null
+        if (user == null || hash == null || !AccountRules.passwordFits(request.password) || !passwordEncoder.matches(request.password, hash)) {
+            loginAttemptGuard.recordFailure(email) // 가입 여부와 상관없이 센다. BusinessException 은 롤백 대상이 아닌 메모리 카운터라 그대로 남는다
             throw BusinessException(ErrorCode.INVALID_CREDENTIALS)
         }
+        loginAttemptGuard.recordSuccess(email)
         return issueTokens(user)
     }
 

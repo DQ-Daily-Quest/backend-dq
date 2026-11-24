@@ -1,5 +1,6 @@
 package com.dq.backend.global.ratelimit
 
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Component
 import java.util.concurrent.ConcurrentHashMap
 
@@ -8,7 +9,11 @@ import java.util.concurrent.ConcurrentHashMap
  * 만료된 창은 주기적으로 지우고, 키가 너무 많아지면 통째로 비워 메모리를 지킨다.
  */
 @Component
-class FixedWindowLimiter(private val nowMillis: () -> Long = System::currentTimeMillis) {
+class FixedWindowLimiter(private val nowMillis: () -> Long) {
+
+    /** 스프링이 쓰는 생성자. 시계를 받는 생성자는 테스트용이다. */
+    @Autowired
+    constructor() : this(System::currentTimeMillis)
 
     private class Window(val startedAt: Long, var count: Int)
 
