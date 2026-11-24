@@ -4,6 +4,7 @@ import com.dq.backend.domain.notification.dto.NotificationResponse
 import com.dq.backend.domain.notification.dto.UnreadCountResponse
 import com.dq.backend.domain.notification.entity.Notification
 import com.dq.backend.domain.notification.entity.NotificationType
+import com.dq.backend.domain.notification.push.PushExecutorConfig
 import com.dq.backend.domain.notification.push.PushSender
 import com.dq.backend.domain.notification.repository.NotificationRepository
 import com.dq.backend.domain.user.repository.UserRepository
@@ -11,6 +12,7 @@ import com.dq.backend.global.common.PageResponse
 import com.dq.backend.global.error.ErrorCode
 import com.dq.backend.global.error.NotFoundException
 import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Propagation
@@ -18,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionSynchronization
 import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.time.Instant
+import java.util.concurrent.Executor
 
 /**
  * 알림 저장 + 푸시 발송 (api.md 9장).
@@ -30,6 +33,7 @@ class NotificationService(
     private val notificationRepository: NotificationRepository,
     private val userRepository: UserRepository,
     private val pushSender: PushSender,
+    @Qualifier(PushExecutorConfig.PUSH_EXECUTOR) private val pushExecutor: Executor,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -53,7 +57,8 @@ class NotificationService(
             refs.missionId?.let { put("missionId", it.toString()) }
             refs.proofId?.let { put("proofId", it.toString()) }
         }
-        afterCommit { push(ids, title, body, data) }
+        // 커밋된 뒤, 요청 스레드가 아닌 푸시 전용 스레드에서 보낸다 (토큰 조회도 그쪽에서 한다).
+        afterCommit { pushExecutor.execute { push(ids, title, body, data) } }
     }
 
     private fun push(userIds: List<Long>, title: String, body: String, data: Map<String, String>) {

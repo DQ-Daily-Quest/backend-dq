@@ -59,7 +59,12 @@ class FcmConfig {
         val path = props.fcm.credentialsPath
         require(path.isNotBlank()) { "dq.push.fcm.credentials-path 가 비어 있습니다." }
         val app = FirebaseApp.getApps().firstOrNull() ?: FileInputStream(path).use { stream ->
-            FirebaseApp.initializeApp(FirebaseOptions.builder().setCredentials(GoogleCredentials.fromStream(stream)).build())
+            FirebaseApp.initializeApp(FirebaseOptions.builder()
+                    .setCredentials(GoogleCredentials.fromStream(stream))
+                    .setConnectTimeout(5_000) // FCM 이 응답하지 않을 때 푸시 스레드가 무한정 묶이지 않게
+                    .setReadTimeout(10_000)
+                    .build(),
+            )
         }
         LoggerFactory.getLogger(FcmConfig::class.java).info("FCM 푸시 활성화 (credentials={})", path)
         return FirebaseMessaging.getInstance(app)
