@@ -7,6 +7,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.http.MediaType
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.delete
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
 import tools.jackson.databind.ObjectMapper
@@ -84,5 +85,33 @@ class PostgresMigrationTest {
             .andExpect { status { isCreated() } }
         mockMvc.get("/api/v1/users/me") { header("Authorization", "Bearer $token") }
             .andExpect { status { isOk() }; jsonPath("$.coins") { value(50) } }
+
+        // 네이티브 SQL(on conflict do nothing)과 FK cascade 는 H2 테스트로는 검증되지 않으므로 여기서 실제 PostgreSQL 로 돌린다
+        mockMvc.post("/api/v1/auth/signup") { contentType = json; content = """{"email":"pg2$n@pg.test","password":"P@ssw0rd!","nickname":"pq$n"}""" }
+            .andExpect { status { isCreated() } }
+        val other = objectMapper.readTree(
+            mockMvc.post("/api/v1/auth/login") { contentType = json; content = """{"email":"pg2$n@pg.test","password":"P@ssw0rd!"}""" }
+                .andReturn().response.contentAsString,
+        ).get("accessToken").asString()
+        mockMvc.post("/api/v1/rooms/$roomId/join") { header("Authorization", "Bearer $other") }.andExpect { status { isOk() } }
+        val memberMissionId = objectMapper.readTree(
+            mockMvc.post("/api/v1/rooms/$roomId/missions") { header("Authorization", "Bearer $token"); contentType = json; content = """{"content":"PG 멤버 미션","rewardCoins":50}""" }
+                .andExpect { status { isCreated() } }.andReturn().response.contentAsString,
+        ).get("missionId").asLong()
+        val proofId = objectMapper.readTree(
+            mockMvc.post("/api/v1/missions/$memberMissionId/proofs") { header("Authorization", "Bearer $other"); contentType = json; content = """{"mediaType":"TEXT","text":"pg proof"}""" }
+                .andExpect { status { isCreated() } }.andReturn().response.contentAsString,
+        ).get("proofId").asLong()
+        repeat(2) { mockMvc.get("/api/v1/proofs/$proofId") { header("Authorization", "Bearer $token") }.andExpect { status { isOk() } } }
+        repeat(2) {
+            mockMvc.post("/api/v1/proofs/$proofId/reactions") { header("Authorization", "Bearer $token"); contentType = json; content = """{"emoji":"🔥"}""" }
+                .andExpect { status { isOk() }; jsonPath("$[0].count") { value(1) } }
+        }
+        mockMvc.post("/api/v1/proofs/$proofId/reject") { header("Authorization", "Bearer $token") }
+            .andExpect { status { isOk() }; jsonPath("$.status") { value("REJECTED") } }
+        // 거절된 인증(투표·리액션·읽음 표시 포함)이 달린 미션 삭제, 이어서 룸 삭제(cascade)
+        mockMvc.delete("/api/v1/missions/$memberMissionId") { header("Authorization", "Bearer $token") }.andExpect { status { isNoContent() } }
+        mockMvc.delete("/api/v1/rooms/$roomId") { header("Authorization", "Bearer $token") }.andExpect { status { isNoContent() } }
+        assertEquals(0, jdbc.queryForObject("select count(*) from proofs p join missions m on m.id = p.mission_id where m.room_id = ?", Int::class.java, roomId))
     }
 }
