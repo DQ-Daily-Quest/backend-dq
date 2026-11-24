@@ -101,6 +101,9 @@ Authorization: Bearer {accessToken}
 | `TOKEN_EXPIRED` | 401 | Access Token 만료 → refresh 필요 |
 | `FORBIDDEN` | 403 | 권한 없음 |
 | `NOT_FOUND` | 404 | 리소스 없음 (세부 코드는 각 섹션 참고) |
+| `METHOD_NOT_ALLOWED` | 405 | 경로는 맞지만 HTTP 메서드가 다름 |
+| `CONFLICT` | 409 | 동시에 들어온 요청과 겹침(같은 닉네임 동시 가입, 리액션 연속 탭 등). 다시 조회하거나 재시도 |
+| `UNSUPPORTED_CONTENT_TYPE` | 415 | `Content-Type` 이 다름 (JSON 요청은 `application/json`, 업로드는 `multipart/form-data`) |
 | `INTERNAL_ERROR` | 500 | 서버 오류 |
 
 ### 1.6 페이지네이션 쿼리
