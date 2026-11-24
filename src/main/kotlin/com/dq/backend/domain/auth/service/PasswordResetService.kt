@@ -38,6 +38,9 @@ class PasswordResetService(
         const val CODE_TTL_SECONDS = 600L
         const val RESEND_COOLDOWN_SECONDS = 60L
         const val MAX_ATTEMPTS = 5
+
+        /** 5번 틀려 잠긴 뒤 새 코드를 받을 수 있을 때까지의 시간(코드 발송 시각 기준). 추측을 하루 수백 번 이하로 묶는다. */
+        const val LOCKOUT_SECONDS = 900L
     }
 
     @Transactional
@@ -47,8 +50,10 @@ class PasswordResetService(
         userRepository.findByIdForUpdate(user.id) // 같은 계정의 동시 요청 직렬화
         val now = Instant.now()
         val existing = codeRepository.findByUserId(user.id)
-        if (existing != null && existing.sentAt.plusSeconds(RESEND_COOLDOWN_SECONDS).isAfter(now)) {
-            log.debug("비밀번호 재설정 코드 재요청 무시 (쿨다운) userId={}", user.id)
+        // 잠긴 코드(5번 틀림)는 지우지 않고 남겨 둔다. 지우면 재요청 제한까지 사라져 코드를 무한히 추측할 수 있다.
+        val wait = if (existing != null && existing.attempts >= MAX_ATTEMPTS) LOCKOUT_SECONDS else RESEND_COOLDOWN_SECONDS
+        if (existing != null && existing.sentAt.plusSeconds(wait).isAfter(now)) {
+            log.debug("비밀번호 재설정 코드 재요청 무시 (대기 {}초) userId={}", wait, user.id)
             return
         }
         val code = "%06d".format(random.nextInt(1_000_000))
@@ -78,13 +83,12 @@ class PasswordResetService(
         val found = findResettableUser(email) ?: throw BusinessException(ErrorCode.INVALID_RESET_CODE)
         val user = userRepository.findByIdForUpdate(found.id) ?: throw BusinessException(ErrorCode.INVALID_RESET_CODE)
         val resetCode = codeRepository.findByUserId(user.id) ?: throw BusinessException(ErrorCode.INVALID_RESET_CODE)
-        if (resetCode.expiresAt.isBefore(Instant.now())) {
-            codeRepository.delete(resetCode)
+        // 만료됐거나 잠긴 코드는 맞아도 통하지 않는다. 행은 남겨 재요청 대기 시간을 유지한다(다음 요청 때 새 코드로 덮어쓴다).
+        if (resetCode.attempts >= MAX_ATTEMPTS || resetCode.expiresAt.isBefore(Instant.now())) {
             throw BusinessException(ErrorCode.INVALID_RESET_CODE)
         }
         if (!MessageDigest.isEqual(resetCode.codeHash.toByteArray(), hash(user.id, code).toByteArray())) {
             resetCode.attempts++
-            if (resetCode.attempts >= MAX_ATTEMPTS) codeRepository.delete(resetCode)
             throw BusinessException(ErrorCode.INVALID_RESET_CODE)
         }
         return user to resetCode
