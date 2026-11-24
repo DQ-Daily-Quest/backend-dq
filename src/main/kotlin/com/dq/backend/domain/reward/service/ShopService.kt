@@ -46,8 +46,9 @@ class ShopService(
     /** 7.1.1 여러 아이템 한 번에 조회. 다른 사용자의 아바타를 그릴 때 쓰므로 체형으로 거르지 않는다. */
     fun batch(userId: Long, ids: List<Long>): List<ItemResponse> {
         if (ids.isEmpty()) return emptyList()
-        if (ids.size > MAX_BATCH) throw BusinessException(ErrorCode.VALIDATION_ERROR, "ids는 최대 ${MAX_BATCH}개까지 보낼 수 있습니다.")
+        // 중복을 뺀 뒤에 센다: 멤버 30명의 착용 아이템을 그대로 이어 보내면 180개지만 대부분 같은 기본 아이템이다
         val distinct = ids.distinct()
+        if (distinct.size > MAX_BATCH) throw BusinessException(ErrorCode.VALIDATION_ERROR, "ids는 서로 다른 값 기준 최대 ${MAX_BATCH}개까지 보낼 수 있습니다.")
         val owned = userItemRepository.findOwnedItemIds(userId, distinct)
         return itemRepository.findAllByIdInAndActiveTrue(distinct).sortedBy { it.id }.map { ItemResponse.from(it, owned = it.id in owned) }
     }

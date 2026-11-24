@@ -1,5 +1,6 @@
 package com.dq.backend.domain.room.entity
 
+import org.hibernate.annotations.DynamicUpdate
 import com.dq.backend.global.entity.BaseTimeEntity
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
@@ -11,6 +12,7 @@ import java.time.Instant
 
 /** rooms 테이블 (api.md 4장). 멤버십은 RoomMember 가 따로 가진다. */
 @Entity
+@DynamicUpdate // 바뀐 컬럼만 UPDATE: 잠금 없이 다른 필드를 고치는 요청이 동시에 바뀐 값(코인, 배경 등)을 옛 값으로 덮어쓰지 않게
 @Table(name = "rooms")
 class Room(
     @Column(nullable = false, length = 20)

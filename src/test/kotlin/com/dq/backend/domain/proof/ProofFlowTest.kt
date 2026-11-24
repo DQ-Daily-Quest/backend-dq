@@ -294,6 +294,27 @@ class ProofFlowTest {
             file(MockMultipartFile("file", "bomb.png", "image/png", bomb)); header("Authorization", "Bearer $owner")
         }.andExpect { status { isBadRequest() }; jsonPath("$.code") { value("FILE_TOO_LARGE") } }
 
+        // 세로로 찍은 폰 사진(픽셀은 가로, EXIF 방향 6): 크기는 보이는 방향(세로)으로 알려 주고 썸네일도 세워서 저장한다
+        val portrait = ExifOrientationTest.jpegWithOrientation(BufferedImage(1600, 1200, BufferedImage.TYPE_INT_RGB), 6)
+        val portraitBody = mockMvc.multipart(HttpMethod.POST, "/api/v1/uploads") {
+            file(MockMultipartFile("file", "portrait.jpg", "image/jpeg", portrait)); header("Authorization", "Bearer $owner")
+        }.andExpect { status { isCreated() }; jsonPath("$.width") { value(1200) }; jsonPath("$.height") { value(1600) } }.andReturn().response.contentAsString
+        val thumbPath = parse(portraitBody).get("thumbnailUrl").asString().substringAfter("http://localhost:8080")
+        val thumb = ImageIO.read(java.io.ByteArrayInputStream(mockMvc.get(thumbPath).andReturn().response.contentAsByteArray))
+        assertTrue(thumb.height > thumb.width, "썸네일이 눕혀져 있다: ${thumb.width}x${thumb.height}")
+
+        // 영상: 10MB 까지, 스트림으로 저장
+        val mp4 = ByteArray(200_000) { 1 }
+        val videoUrl = parse(
+            mockMvc.multipart(HttpMethod.POST, "/api/v1/uploads") {
+                file(MockMultipartFile("file", "clip.mp4", "video/mp4", mp4)); header("Authorization", "Bearer $owner")
+            }.andExpect { status { isCreated() }; jsonPath("$.mediaType") { value("VIDEO") }; jsonPath("$.thumbnailUrl") { value(null) } }.andReturn().response.contentAsString,
+        ).get("url").asString()
+        assertEquals(mp4.size, mockMvc.get(videoUrl.substringAfter("http://localhost:8080")).andReturn().response.contentAsByteArray.size)
+        mockMvc.multipart(HttpMethod.POST, "/api/v1/uploads") {
+            file(MockMultipartFile("file", "long.mp4", "video/mp4", ByteArray(10 * 1024 * 1024 + 1))); header("Authorization", "Bearer $owner")
+        }.andExpect { status { isBadRequest() }; jsonPath("$.code") { value("FILE_TOO_LARGE") } }
+
         mockMvc.multipart(HttpMethod.POST, "/api/v1/uploads") {
             file(MockMultipartFile("file", "a.gif", "image/gif", byteArrayOf(1, 2, 3)))
             header("Authorization", "Bearer $owner")

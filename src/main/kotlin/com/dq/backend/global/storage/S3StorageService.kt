@@ -1,5 +1,6 @@
 package com.dq.backend.global.storage
 
+import java.io.InputStream
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -21,7 +22,13 @@ class S3StorageService(private val props: UploadProperties, private val s3: S3Cl
         require(props.s3.bucket.isNotBlank()) { "dq.upload.s3.bucket (S3_BUCKET) 이 비어 있습니다." }
     }
 
-    override fun store(key: String, bytes: ByteArray, contentType: String): String {
+    override fun store(key: String, bytes: ByteArray, contentType: String): String =
+        put(key, contentType, RequestBody.fromBytes(bytes))
+
+    override fun store(key: String, input: InputStream, size: Long, contentType: String): String =
+        put(key, contentType, RequestBody.fromInputStream(input, size))
+
+    private fun put(key: String, contentType: String, body: RequestBody): String {
         val objectKey = objectKey(key)
         val request = PutObjectRequest.builder()
             .bucket(props.s3.bucket)
@@ -29,7 +36,7 @@ class S3StorageService(private val props: UploadProperties, private val s3: S3Cl
             .contentType(contentType)
             .cacheControl("public, max-age=31536000, immutable")
             .build()
-        s3.putObject(request, RequestBody.fromBytes(bytes))
+        s3.putObject(request, body)
         return "${props.baseUrl.trimEnd('/')}/$objectKey"
     }
 

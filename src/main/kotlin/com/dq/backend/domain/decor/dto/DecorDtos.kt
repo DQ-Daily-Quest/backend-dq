@@ -10,8 +10,10 @@ import jakarta.validation.constraints.DecimalMin
 import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.NotNull
+import io.swagger.v3.oas.annotations.media.Schema
 import java.math.BigDecimal
 import java.time.Instant
+import java.util.Optional
 
 /** code: 에셋 ID. 앱이 이 값으로 점유 칸·앵커·방향별 PNG 파일명을 찾는다. thumbnailUrl: 가구 고르기 목록용 썸네일. */
 data class DecorItemBrief(val itemId: Long, val name: String, val category: ItemCategory, val imageUrl: String?, val modelUrl: String?, val code: String?, val thumbnailUrl: String?) {
@@ -52,9 +54,15 @@ data class PlacementRequest(
     @field:Min(0) @field:Max(359) val rotation: Int = 0,
 )
 
+/**
+ * 키를 아예 보내지 않은 항목은 "그대로 둔다"는 뜻이다. (예전에는 placements 만 보내면 배경이 지워졌다)
+ *  - backgroundItemId: 생략 = 유지, null = 배경 없음, 숫자 = 그 아이템으로
+ *  - placements: 생략 또는 null = 유지, [] = 전부 치움, 목록 = 그 목록으로 교체
+ */
 data class SaveDecorationsRequest(
-    val backgroundItemId: Long? = null,
-    @field:Valid val placements: List<PlacementRequest> = emptyList(),
+    @field:Schema(type = "integer", format = "int64", nullable = true)
+    val backgroundItemId: Optional<Long>? = null,
+    @field:Valid val placements: List<PlacementRequest>? = null,
 )
 
 /** 8.3 배치 가능한 가구: 룸 멤버 보유 가구와 보유자 수, 현재 배치 수 */

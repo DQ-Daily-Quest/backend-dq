@@ -163,6 +163,9 @@ class AvatarGenderTest {
         assertEquals(false, res.first { it.get("code").asString() == "T_F_HAIR" }.get("owned").asBoolean())
         mockMvc.get("/api/v1/shop/items/batch") { header("Authorization", "Bearer $male"); param("ids", (1..101).joinToString(",")) }
             .andExpect { status { isBadRequest() } }
+        // 중복은 빼고 센다: 멤버 30명의 착용 아이템을 그대로 이어 보내도 된다
+        mockMvc.get("/api/v1/shop/items/batch") { header("Authorization", "Bearer $male"); param("ids", List(60) { ids }.flatten().joinToString(",")) }
+            .andExpect { status { isOk() }; jsonPath("$.length()") { value(3) } }
 
         val femaleId = me(female).get("userId").asLong()
         mockMvc.get("/api/v1/users/$femaleId") { header("Authorization", "Bearer $male") }
