@@ -1,6 +1,6 @@
 name: Deploy
 
-# main 에 병합되면: 이미지 빌드 → ECR(비공개) 푸시 → SSM 으로 배포 파일 전달 + EC2 갱신 명령 (서버는 git 접근 불필요)
+# main 에 병합되면: 테스트 → 이미지 빌드 → ECR(비공개) 푸시 → SSM 으로 배포 파일 전달 + EC2 갱신 명령 (서버는 git 접근 불필요)
 # 장기 비밀값 없음: GitHub OIDC 로 AWS 역할(dq-github-deploy)을 임시로 맡는다. SSH 키·액세스 키를 저장하지 않는다.
 # 필요한 저장소 Variables: AWS_ACCOUNT_ID, AWS_DEPLOY_ROLE_ARN, EC2_INSTANCE_ID  (deploy/aws-bootstrap.sh 출력값)
 on:
@@ -21,7 +21,12 @@ permissions:
   id-token: write
 
 jobs:
+  # 테스트(H2 전체 + PostgreSQL 마이그레이션)가 통과해야만 배포한다.
+  test:
+    uses: ./.github/workflows/ci.yml
+
   build-push-deploy:
+    needs: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
