@@ -1,6 +1,6 @@
 # Daily Quest API 명세서
 
-> 버전: v0.5 · 작성일: 2026-11-05 · 최종 수정: 2026-11-23 · 담당: 백엔드(임정원)
+> 버전: v0.6 · 작성일: 2026-11-05 · 최종 수정: 2026-11-24 · 담당: 백엔드(임정원)
 >
 > 기획 원본은 Manyfast 프로젝트 "Daily Quest (DQ)"의 기능명세서입니다. 이 문서는 그 결정을 API 계약으로 옮긴 것이며, 기획에서 아직 **미결정**인 수치는 12장에 모아 두고 본문에는 권장 기본값을 적었습니다 (표시: †).
 >
@@ -942,9 +942,21 @@ Authorization: Bearer {accessToken}
 
 **체형 필터**: 아바타 아이템은 **내 체형(`gender`) 것만** 나옵니다. 가구처럼 `gender`가 `null`인 공용 아이템은 항상 나옵니다. 성별을 아직 정하지 않은 계정에는 아바타 아이템이 나오지 않습니다.
 
-`code`: 에셋 고유 코드(= GLB 파일 이름 = Blender 오브젝트 이름). 가구는 `null`. `gender`: 착용 가능한 체형, `null`이면 공용.
-`isDefault`: 성별 확정 시 자동 지급되는 기본 아이템(가격 0, 상점에서는 보유 상태로 표시). 가구는 `modelUrl`이 `null`일 수 있습니다(2D만 지원).
+`code`: 에셋 고유 코드. 아바타는 GLB 파일 이름(= Blender 오브젝트 이름), 가구는 에셋 ID(`sofa_oat` 등)입니다. `gender`: 착용 가능한 체형, `null`이면 공용.
+`isDefault`: 자동 지급되는 기본 아이템(가격 0, 상점에서는 보유 상태로 표시). 공용 기본 아이템(기본 방 `room_16x16`)은 가입할 때, 체형별 기본 아이템은 성별 확정 시 지급됩니다.
 `imageUrl`: 512×512 투명 PNG 썸네일. `modelUrl`: 3D GLB. 둘 다 전체 주소(S3)이고 파일이 바뀌면 주소도 바뀌므로 **기기에 영구 캐시해도 됩니다** (`Cache-Control: immutable`, 1년). 모든 파츠는 원점(발 사이 바닥)이 같아 위치·크기 조정 없이 겹치면 맞습니다.
+
+가구 아이템 (v0.6, 51종): 16×16칸 방 1종 + 가구 50종. 파일은 `items/furniture/{code}/` 아래에 있습니다.
+
+| 파일 | 설명 |
+|---|---|
+| `{code}.png` | 0° 그림. `imageUrl`이 가리키는 파일 |
+| `{code}_r090.png`, `{code}_r180.png`, `{code}_r270.png` | 나머지 방향. `imageUrl`의 `.png` 앞에 접미사를 붙여 찾습니다 |
+| `{code}.glb` | 3D 모델. `modelUrl` |
+
+- `room_16x16`은 `FLOOR` 카테고리의 **배경 아이템**이며 기본 지급됩니다(가격 0). 방향별 PNG는 없습니다.
+- 가구 50종의 카테고리: `DESK` 6, `CHAIR` 9, `BED` 1, `STORAGE` 11, `DECO` 23(러그 `rug_sage` 포함). 가격 100~450코인.
+- 점유 칸·앵커 등 배치 정보는 서버에 없습니다. 앱이 `code`로 자체 카탈로그에서 찾습니다.
 
 아바타 아이템 구성 (체형별)
 
@@ -1008,14 +1020,22 @@ Authorization: Bearer {accessToken}
 ```json
 {
   "roomId": 1,
-  "background": { "itemId": 3, "imageUrl": "/assets/items/3.png" },
+  "background": {
+    "itemId": 138, "name": "기본 방", "category": "FLOOR", "code": "room_16x16",
+    "imageUrl": "https://dq-uploads-prod.s3.ap-northeast-2.amazonaws.com/items/furniture/room_16x16/room_16x16.png",
+    "modelUrl": "https://dq-uploads-prod.s3.ap-northeast-2.amazonaws.com/items/furniture/room_16x16/room_16x16.glb"
+  },
   "placements": [
     {
       "placementId": 101,
-      "item": { "itemId": 21, "name": "구름 모빌", "imageUrl": "/assets/items/21.png" },
+      "item": {
+        "itemId": 142, "name": "오크 서랍 책상", "category": "DESK", "code": "desk_oak",
+        "imageUrl": "https://dq-uploads-prod.s3.ap-northeast-2.amazonaws.com/items/furniture/desk_oak/desk_oak.png",
+        "modelUrl": "https://dq-uploads-prod.s3.ap-northeast-2.amazonaws.com/items/furniture/desk_oak/desk_oak.glb"
+      },
       "ownerId": 1,
-      "x": 0.42,
-      "y": 0.18,
+      "x": 0.4375,
+      "y": 0.1875,
       "z": 2,
       "rotation": 90
     }
@@ -1025,20 +1045,25 @@ Authorization: Bearer {accessToken}
 }
 ```
 
+`item.code`(v0.6): 에셋 ID. 8.3의 `item`에도 같은 필드가 있습니다. `background`가 `null`이면 배경을 고르지 않은 룸입니다.
+
 ### 8.2 배치 저장 `PUT /rooms/{roomId}/decorations` 🔒
 
 편집 화면에서 완료 버튼을 누를 때 전체 배치를 한 번에 보냅니다.
 
 ```json
 {
-  "backgroundItemId": 3,
+  "backgroundItemId": 138,
   "placements": [
-    { "itemId": 21, "x": 0.42, "y": 0.18, "z": 2, "rotation": 90 }
+    { "itemId": 142, "x": 0.4375, "y": 0.1875, "z": 2, "rotation": 90 }
   ]
 }
 ```
 
 `rotation`: 0~359 정수(도), 기본 0. 2D에서는 90도 단위로, 3D에서는 자유 각도로 써도 됩니다. `z`는 겹침 순서(2D) 또는 높이 단계(3D)로 클라이언트가 해석합니다.
+
+`x`, `y`: 0.0~1.0, 소수 4자리까지 저장. 16×16 방에서는 `gridX/16`, `gridY/16`(0~0.9375, 0.0625 단위)으로 씁니다. 칸 겹침과 범위 검사는 앱이 합니다(서버는 값의 범위만 확인).
+`backgroundItemId`: 룸 멤버 중 누군가가 보유한 `WALL`/`FLOOR` 아이템. 기본 방(`room_16x16`)은 모든 사용자가 보유합니다.
 
 규칙: `itemId`는 **룸 멤버 중 누군가가 보유한** 가구여야 합니다 (`ITEM_NOT_OWNED_IN_ROOM`, 403). 같은 아이템을 여러 개 배치하려면 보유 수량만큼만 가능합니다. 응답 `200`: 8.1 형식.
 
@@ -1196,6 +1221,7 @@ users ──< room_members >── rooms ──< missions ──< proofs ──<
 
 | 버전 | 날짜 | 내용 |
 |---|---|---|
+| v0.6 | 2026-11-24 | 방 꾸미기 실제 에셋: 16×16 방(`room_16x16`, FLOOR, 기본 지급) + 가구 50종으로 교체(`code` = 에셋 ID, S3 `items/furniture/{code}/`, 방향별 PNG 파일명 규칙), 꾸미기 응답 `item`·`background`에 `code` 추가, 16칸 좌표 규칙, 임시 가구 8종 회수·환불 |
 | v0.5 | 2026-11-23 | 비밀번호 찾기 2.6~2.8 추가: 이메일 인증 코드(6자리, 10분, 5회) 요청·확인·새 비밀번호 설정, `INVALID_RESET_CODE`·`MAIL_UNAVAILABLE`, password_reset_codes |
 | v0.4 | 2026-11-20 | 아바타 성별(체형): 가입 `gender`, 3.7 성별 확정(1회), 프로필·로그인 응답에 `gender`, 체형별 기본 한 벌 지급. 실제 GLB 에셋 111종으로 아이템 교체(`code`, `gender`, S3 주소, 썸네일), 상점 체형 필터, 7.1.1 여러 아이템 조회, `ITEM_GENDER_MISMATCH`·`GENDER_ALREADY_SET`, 임시 아바타 아이템 환불(`REFUND`). 3.1 `hasPassword` |
 | v0.1 | 2026-11-05 | 초안 작성 |

@@ -42,6 +42,8 @@ class DecorFlowTest {
                     Item("작은 벽지", ItemType.FURNITURE, ItemCategory.WALL, 10),
                     Item("비싼 침대", ItemType.FURNITURE, ItemCategory.BED, 9999),
                     Item("데코용 모자", ItemType.AVATAR, ItemCategory.HAT, 10),
+                    Item("기본 방", ItemType.FURNITURE, ItemCategory.FLOOR, 0, isDefault = true, code = "t_room_16x16"),
+                    Item("테스트 러그", ItemType.FURNITURE, ItemCategory.DECO, 10, code = "t_rug"),
                 ),
             )
         }
@@ -133,5 +135,34 @@ class DecorFlowTest {
         assertEquals(1, byName.getValue("작은 의자").get("ownerCount").asInt())
         assertEquals(0, byName.getValue("작은 의자").get("placedCount").asInt())
         assertEquals(1, byName.getValue("작은 벽지").get("ownerCount").asInt())
+    }
+
+    @Test
+    fun `기본 방은 가입할 때 지급되어 바로 배경으로 쓸 수 있고 응답에 에셋 코드가 나온다`() {
+        val owner = user("bg")
+        val roomId = room(owner)
+        val floor = itemId("기본 방"); val rug = itemId("테스트 러그")
+
+        val mine = parse(mockMvc.get("/api/v1/users/me/items") { header("Authorization", "Bearer $owner") }.andReturn().response.contentAsString)
+        val granted = mine.first { it.get("code")?.takeIf { c -> !c.isNull }?.asString() == "t_room_16x16" }
+        assertEquals("DEFAULT", granted.get("acquiredBy").asString())
+        assertEquals("FLOOR", granted.get("category").asString())
+
+        buy(owner, "테스트 러그")
+        // 16칸 그리드 좌표(gridX/16)와 90도 단위 회전, 러그는 z=0
+        mockMvc.put("/api/v1/rooms/$roomId/decorations") {
+            header("Authorization", "Bearer $owner"); contentType = json
+            content = """{"backgroundItemId":$floor,"placements":[{"itemId":$rug,"x":0.9375,"y":0.0625,"z":0,"rotation":270}]}"""
+        }.andExpect {
+            status { isOk() }
+            jsonPath("$.background.code") { value("t_room_16x16") }
+            jsonPath("$.background.category") { value("FLOOR") }
+            jsonPath("$.placements[0].item.code") { value("t_rug") }
+            jsonPath("$.placements[0].x") { value(0.9375) }
+            jsonPath("$.placements[0].y") { value(0.0625) }
+            jsonPath("$.placements[0].rotation") { value(270) }
+        }
+        val avail = parse(mockMvc.get("/api/v1/rooms/$roomId/decorations/available") { header("Authorization", "Bearer $owner") }.andReturn().response.contentAsString)
+        assertEquals(setOf("t_room_16x16", "t_rug"), avail.toList().map { it.get("item").get("code").asString() }.toSet())
     }
 }
