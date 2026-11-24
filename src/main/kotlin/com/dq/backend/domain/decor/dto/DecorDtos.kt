@@ -13,9 +13,10 @@ import jakarta.validation.constraints.NotNull
 import java.math.BigDecimal
 import java.time.Instant
 
-data class DecorItemBrief(val itemId: Long, val name: String, val category: ItemCategory, val imageUrl: String?, val modelUrl: String?) {
+/** code: 에셋 ID. 앱이 이 값으로 점유 칸·앵커·방향별 PNG 파일명을 찾는다. */
+data class DecorItemBrief(val itemId: Long, val name: String, val category: ItemCategory, val imageUrl: String?, val modelUrl: String?, val code: String?) {
     companion object {
-        fun from(i: Item) = DecorItemBrief(i.id, i.name, i.category, i.imageUrl, i.modelUrl)
+        fun from(i: Item) = DecorItemBrief(i.id, i.name, i.category, i.imageUrl, i.modelUrl, i.code)
     }
 }
 

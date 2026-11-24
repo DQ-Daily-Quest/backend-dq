@@ -73,7 +73,7 @@ class AvatarGenderTest {
     private fun me(t: String): JsonNode = parse(mockMvc.get("/api/v1/users/me") { header("Authorization", "Bearer $t") }.andReturn().response.contentAsString)
     private fun myCodes(t: String): Set<String> =
         parse(mockMvc.get("/api/v1/users/me/items") { header("Authorization", "Bearer $t") }.andReturn().response.contentAsString)
-            .mapNotNull { it.get("code")?.takeIf { c -> !c.isNull }?.asString() }.toSet()
+            .mapNotNull { it.get("code")?.takeIf { c -> !c.isNull }?.asString() }.filter { it.startsWith("T_") }.toSet() // 다른 테스트의 공용 기본 아이템 제외
 
     private fun earnCoins(token: String) {
         val roomId = parse(mockMvc.post("/api/v1/rooms") { header("Authorization", "Bearer $token"); contentType = json; content = """{"name":"Earn","isPublic":true}""" }
