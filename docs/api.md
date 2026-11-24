@@ -1,6 +1,6 @@
 # Daily Quest API 명세서
 
-> 버전: v0.6 · 작성일: 2026-11-05 · 최종 수정: 2026-11-24 · 담당: 백엔드(임정원)
+> 버전: v0.7 · 작성일: 2026-11-05 · 최종 수정: 2026-11-24 · 담당: 백엔드(임정원)
 >
 > 기획 원본은 Manyfast 프로젝트 "Daily Quest (DQ)"의 기능명세서입니다. 이 문서는 그 결정을 API 계약으로 옮긴 것이며, 기획에서 아직 **미결정**인 수치는 12장에 모아 두고 본문에는 권장 기본값을 적었습니다 (표시: †).
 >
@@ -933,7 +933,8 @@ Authorization: Bearer {accessToken}
       "isDefault": false,
       "owned": false,
       "code": "DQ_Top_BerryCardigan",
-      "gender": "FEMALE"
+      "gender": "FEMALE",
+      "thumbnailUrl": "https://dq-uploads-prod.s3.ap-northeast-2.amazonaws.com/items/avatar/girl/DQ_Top_BerryCardigan.png"
     }
   ],
   "page": 0, "size": 20, "totalElements": 1, "totalPages": 1
@@ -944,7 +945,9 @@ Authorization: Bearer {accessToken}
 
 `code`: 에셋 고유 코드. 아바타는 GLB 파일 이름(= Blender 오브젝트 이름), 가구는 에셋 ID(`sofa_oat` 등)입니다. `gender`: 착용 가능한 체형, `null`이면 공용.
 `isDefault`: 자동 지급되는 기본 아이템(가격 0, 상점에서는 보유 상태로 표시). 공용 기본 아이템(기본 방 `room_16x16`)은 가입할 때, 체형별 기본 아이템은 성별 확정 시 지급됩니다.
-`imageUrl`: 512×512 투명 PNG 썸네일. `modelUrl`: 3D GLB. 둘 다 전체 주소(S3)이고 파일이 바뀌면 주소도 바뀌므로 **기기에 영구 캐시해도 됩니다** (`Cache-Control: immutable`, 1년). 모든 파츠는 원점(발 사이 바닥)이 같아 위치·크기 조정 없이 겹치면 맞습니다.
+`thumbnailUrl`(v0.7): 상점 카드용 512×512 투명 PNG. **상점 화면에서는 이 값을 쓰고, `null`이면 `imageUrl`로 대신합니다.** 7.1.1, 7.3(내 아이템), 8장의 `item`에도 같은 필드가 있습니다.
+`imageUrl`: 아바타는 512×512 투명 PNG 썸네일(`thumbnailUrl`과 같은 주소), 가구는 방에 놓는 0° 그림(여백 없는 작은 PNG). 가구의 `imageUrl`은 방향별 파일명의 기준이라 바뀌지 않습니다.
+`modelUrl`: 3D GLB. 모두 전체 주소(S3)이고 파일이 바뀌면 주소도 바뀌므로 **기기에 영구 캐시해도 됩니다** (`Cache-Control: immutable`, 1년). 모든 파츠는 원점(발 사이 바닥)이 같아 위치·크기 조정 없이 겹치면 맞습니다.
 
 가구 아이템 (v0.6, 51종): 16×16칸 방 1종 + 가구 50종. 파일은 `items/furniture/{code}/` 아래에 있습니다.
 
@@ -953,8 +956,9 @@ Authorization: Bearer {accessToken}
 | `{code}.png` | 0° 그림. `imageUrl`이 가리키는 파일 |
 | `{code}_r090.png`, `{code}_r180.png`, `{code}_r270.png` | 나머지 방향. `imageUrl`의 `.png` 앞에 접미사를 붙여 찾습니다 |
 | `{code}.glb` | 3D 모델. `modelUrl` |
+| `{code}_thumb.png` | 상점용 512×512 썸네일. `thumbnailUrl` |
 
-- `room_16x16`은 `FLOOR` 카테고리의 **배경 아이템**이며 기본 지급됩니다(가격 0). 방향별 PNG는 없습니다.
+- `room_16x16`은 `FLOOR` 카테고리의 **배경 아이템**이며 기본 지급됩니다(가격 0). 방향별 PNG는 없고 썸네일은 있습니다.
 - 가구 50종의 카테고리: `DESK` 6, `CHAIR` 9, `BED` 1, `STORAGE` 11, `DECO` 23(러그 `rug_sage` 포함). 가격 100~450코인.
 - 점유 칸·앵커 등 배치 정보는 서버에 없습니다. 앱이 `code`로 자체 카탈로그에서 찾습니다.
 
@@ -1031,7 +1035,8 @@ Authorization: Bearer {accessToken}
       "item": {
         "itemId": 142, "name": "오크 서랍 책상", "category": "DESK", "code": "desk_oak",
         "imageUrl": "https://dq-uploads-prod.s3.ap-northeast-2.amazonaws.com/items/furniture/desk_oak/desk_oak.png",
-        "modelUrl": "https://dq-uploads-prod.s3.ap-northeast-2.amazonaws.com/items/furniture/desk_oak/desk_oak.glb"
+        "modelUrl": "https://dq-uploads-prod.s3.ap-northeast-2.amazonaws.com/items/furniture/desk_oak/desk_oak.glb",
+        "thumbnailUrl": "https://dq-uploads-prod.s3.ap-northeast-2.amazonaws.com/items/furniture/desk_oak/desk_oak_thumb.png"
       },
       "ownerId": 1,
       "x": 0.4375,
@@ -1045,7 +1050,7 @@ Authorization: Bearer {accessToken}
 }
 ```
 
-`item.code`(v0.6): 에셋 ID. 8.3의 `item`에도 같은 필드가 있습니다. `background`가 `null`이면 배경을 고르지 않은 룸입니다.
+`item.thumbnailUrl`(v0.7): 가구 고르기 목록에 쓸 썸네일. 방에 그릴 때는 `imageUrl`을 씁니다. `item.code`(v0.6): 에셋 ID. 8.3의 `item`에도 같은 필드가 있습니다. `background`가 `null`이면 배경을 고르지 않은 룸입니다.
 
 ### 8.2 배치 저장 `PUT /rooms/{roomId}/decorations` 🔒
 
@@ -1221,6 +1226,7 @@ users ──< room_members >── rooms ──< missions ──< proofs ──<
 
 | 버전 | 날짜 | 내용 |
 |---|---|---|
+| v0.7 | 2026-11-24 | 아이템 `thumbnailUrl` 추가(상점용 512×512 썸네일). 가구 51종은 `{code}_thumb.png`, 아바타는 `imageUrl`과 같은 주소. `imageUrl`은 그대로 |
 | v0.6 | 2026-11-24 | 방 꾸미기 실제 에셋: 16×16 방(`room_16x16`, FLOOR, 기본 지급) + 가구 50종으로 교체(`code` = 에셋 ID, S3 `items/furniture/{code}/`, 방향별 PNG 파일명 규칙), 꾸미기 응답 `item`·`background`에 `code` 추가, 16칸 좌표 규칙, 임시 가구 8종 회수·환불 |
 | v0.5 | 2026-11-23 | 비밀번호 찾기 2.6~2.8 추가: 이메일 인증 코드(6자리, 10분, 5회) 요청·확인·새 비밀번호 설정, `INVALID_RESET_CODE`·`MAIL_UNAVAILABLE`, password_reset_codes |
 | v0.4 | 2026-11-20 | 아바타 성별(체형): 가입 `gender`, 3.7 성별 확정(1회), 프로필·로그인 응답에 `gender`, 체형별 기본 한 벌 지급. 실제 GLB 에셋 111종으로 아이템 교체(`code`, `gender`, S3 주소, 썸네일), 상점 체형 필터, 7.1.1 여러 아이템 조회, `ITEM_GENDER_MISMATCH`·`GENDER_ALREADY_SET`, 임시 아바타 아이템 환불(`REFUND`). 3.1 `hasPassword` |
