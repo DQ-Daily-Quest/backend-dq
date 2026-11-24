@@ -1,5 +1,7 @@
 package com.dq.backend.global.config
 
+import com.dq.backend.global.error.ErrorCode
+import com.dq.backend.global.error.ErrorJson
 import com.dq.backend.global.security.JwtAuthenticationFilter
 import com.dq.backend.global.security.JwtProperties
 import org.springframework.boot.context.properties.EnableConfigurationProperties
@@ -57,16 +59,8 @@ class SecurityConfig(private val jwtAuthenticationFilter: JwtAuthenticationFilte
                 it.anyRequest().authenticated()
             }
             .exceptionHandling {
-                it.authenticationEntryPoint { _, response, _ ->
-                    response.status = 401
-                    response.contentType = "application/json;charset=UTF-8"
-                    response.writer.write("""{"code":"UNAUTHORIZED","message":"인증이 필요합니다."}""")
-                }
-                it.accessDeniedHandler { _, response, _ ->
-                    response.status = 403
-                    response.contentType = "application/json;charset=UTF-8"
-                    response.writer.write("""{"code":"FORBIDDEN","message":"권한이 없습니다."}""")
-                }
+                it.authenticationEntryPoint { _, response, _ -> ErrorJson.write(response, ErrorCode.UNAUTHORIZED) }
+                it.accessDeniedHandler { _, response, _ -> ErrorJson.write(response, ErrorCode.FORBIDDEN) }
             }
             .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter::class.java)
         return http.build()

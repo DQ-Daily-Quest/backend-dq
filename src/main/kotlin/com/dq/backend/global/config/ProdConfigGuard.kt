@@ -21,6 +21,8 @@ class ProdConfigGuard : EnvironmentPostProcessor {
 
         val missing = REQUIRED.filter { env.getProperty(it).isNullOrBlank() }.toMutableList()
         if (env.getProperty("UPLOAD_TYPE", "local") == "s3" && env.getProperty("S3_BUCKET").isNullOrBlank()) missing += "S3_BUCKET"
+        // 값이 빠지면 기본값 local 로 떠서 업로드가 컨테이너 디스크에 쌓인다(주소는 S3 인데 파일이 없고, 배포하면 사라진다).
+        check(env.getProperty("UPLOAD_TYPE", "").trim() == "s3") { "prod 프로필에서는 UPLOAD_TYPE=s3 이어야 합니다 (deploy/.env.example 참고)" }
         check(missing.isEmpty()) { "prod 프로필 필수 환경변수가 없습니다: ${missing.joinToString()} (deploy/.env.example 참고)" }
 
         val secret = env.getProperty("JWT_SECRET")!!

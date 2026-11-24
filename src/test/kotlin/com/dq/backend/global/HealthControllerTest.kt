@@ -29,6 +29,8 @@ class HealthControllerTest {
             .andExpect {
                 status { isUnauthorized() }
                 jsonPath("$.code") { value("UNAUTHORIZED") }
+                jsonPath("$.message") { exists() }
+                jsonPath("$.timestamp") { exists() } // 시큐리티가 쓰는 에러도 표준 모양 (api.md 1.3)
             }
     }
 }
