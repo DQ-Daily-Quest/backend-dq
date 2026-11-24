@@ -1,6 +1,6 @@
 # Daily Quest API 명세서
 
-> 버전: v0.7 · 작성일: 2026-11-05 · 최종 수정: 2026-11-24 · 담당: 백엔드(임정원)
+> 버전: v0.8 · 작성일: 2026-11-05 · 최종 수정: 2026-11-24 · 담당: 백엔드(임정원)
 >
 > 기획 원본은 Manyfast 프로젝트 "Daily Quest (DQ)"의 기능명세서입니다. 이 문서는 그 결정을 API 계약으로 옮긴 것이며, 기획에서 아직 **미결정**인 수치는 12장에 모아 두고 본문에는 권장 기본값을 적었습니다 (표시: †).
 >
@@ -122,7 +122,7 @@ Authorization: Bearer {accessToken}
 | POST | `/auth/signup` | 회원가입 | |
 | POST | `/auth/login` | 로그인 | |
 | POST | `/auth/refresh` | 토큰 재발급 | |
-| POST | `/auth/logout` | 로그아웃 (Refresh Token 폐기) | 🔒 |
+| POST | `/auth/logout` | 로그아웃 (Refresh Token 폐기, 푸시 토큰 해제) | 🔒 |
 | POST | `/auth/oauth/{provider}` | 소셜 로그인 (google \| kakao) | |
 | POST | `/auth/password-reset/request` | 비밀번호 재설정 인증 코드 메일 요청 | |
 | POST | `/auth/password-reset/verify` | 인증 코드 확인 | |
@@ -200,6 +200,8 @@ Authorization: Bearer {accessToken}
 
 요청 본문 없음. 서버에 저장된 이 사용자의 Refresh Token을 모두 폐기합니다 (모든 기기 로그아웃). Access Token은 만료 시각까지 유효합니다.
 
+이 계정의 **푸시 토큰도 함께 해제**합니다(v0.8). 로그아웃한 기기로 이 계정의 푸시가 더 가지 않습니다. 알림은 알림함에 계속 쌓이며, 다시 로그인한 뒤 3.4로 토큰을 등록하면 푸시가 재개됩니다. **Access Token이 만료된 상태에서는 401이 나므로, 로그아웃 전에 토큰을 갱신하거나 만료 전에 호출하세요.**
+
 응답 `204`
 
 ### 2.5 소셜 로그인 `POST /auth/oauth/{provider}`
@@ -273,6 +275,7 @@ Authorization: Bearer {accessToken}
 | PATCH | `/users/me` | 내 정보 수정 (닉네임, 아바타 구성) | 🔒 |
 | GET | `/users/{userId}` | 다른 사용자 공개 프로필 | 🔒 |
 | PUT | `/users/me/fcm-token` | 푸시 알림 토큰 등록 | 🔒 |
+| DELETE | `/users/me/fcm-token` | 푸시 알림 토큰 해제 | 🔒 |
 | PATCH | `/users/me/password` | 비밀번호 변경 | 🔒 |
 | DELETE | `/users/me` | 회원 탈퇴 | 🔒 |
 | PUT | `/users/me/gender` | 성별(아바타 체형) 확정, 1회만 | 🔒 |
@@ -340,6 +343,11 @@ Authorization: Bearer {accessToken}
 ```
 
 응답 `204`
+
+- **기기 토큰은 한 계정에만 연결됩니다**(v0.8). 같은 토큰이 다른 계정에 등록돼 있으면 그 계정에서 자동으로 해제됩니다. 한 기기에서 계정을 바꿔 로그인해도 이전 계정의 푸시가 오지 않습니다.
+- 로그인 직후와 토큰이 바뀔 때마다 호출하세요.
+
+`DELETE /users/me/fcm-token` (v0.8): 이 계정의 푸시 토큰을 해제합니다. 본문 없음, 응답 `204`. 토큰이 없어도 204입니다. 로그아웃(2.4), 비밀번호 재설정 완료(2.8), 탈퇴(3.6) 때는 서버가 알아서 해제하므로 따로 부를 필요가 없습니다.
 
 ### 3.5 비밀번호 변경 `PATCH /users/me/password` 🔒
 
@@ -1226,6 +1234,7 @@ users ──< room_members >── rooms ──< missions ──< proofs ──<
 
 | 버전 | 날짜 | 내용 |
 |---|---|---|
+| v0.8 | 2026-11-24 | 푸시 토큰 정리: 토큰 등록 시 같은 토큰을 다른 계정에서 해제(계정 전환), 로그아웃·비밀번호 재설정 완료 시 토큰 해제, `DELETE /users/me/fcm-token` 추가 |
 | v0.7 | 2026-11-24 | 아이템 `thumbnailUrl` 추가(상점용 512×512 썸네일). 가구 51종은 `{code}_thumb.png`, 아바타는 `imageUrl`과 같은 주소. `imageUrl`은 그대로 |
 | v0.6 | 2026-11-24 | 방 꾸미기 실제 에셋: 16×16 방(`room_16x16`, FLOOR, 기본 지급) + 가구 50종으로 교체(`code` = 에셋 ID, S3 `items/furniture/{code}/`, 방향별 PNG 파일명 규칙), 꾸미기 응답 `item`·`background`에 `code` 추가, 16칸 좌표 규칙, 임시 가구 8종 회수·환불 |
 | v0.5 | 2026-11-23 | 비밀번호 찾기 2.6~2.8 추가: 이메일 인증 코드(6자리, 10분, 5회) 요청·확인·새 비밀번호 설정, `INVALID_RESET_CODE`·`MAIL_UNAVAILABLE`, password_reset_codes |
