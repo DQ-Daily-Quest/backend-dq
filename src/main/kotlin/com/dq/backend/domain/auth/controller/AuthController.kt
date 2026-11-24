@@ -49,7 +49,7 @@ class AuthController(
     @PostMapping("/refresh")
     fun refresh(@Valid @RequestBody request: RefreshRequest): TokenResponse = authService.refresh(request)
 
-    @Operation(summary = "로그아웃 (Refresh Token 폐기)")
+    @Operation(summary = "로그아웃 (Refresh Token 폐기, 푸시 토큰 해제)")
     @PostMapping("/logout")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun logout(@CurrentUser userId: Long) = authService.logout(userId)

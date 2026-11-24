@@ -70,6 +70,7 @@ class PasswordResetService(
         user.passwordHash = requireNotNull(passwordEncoder.encode(newPassword))
         codeRepository.delete(resetCode)
         refreshTokenService.revokeAll(user.id) // 모든 기기 로그아웃
+        user.fcmToken = null // 로그아웃된 기기로 푸시가 가지 않게
     }
 
     /** 실패 사유를 구분하지 않는다. 틀린 횟수는 예외가 나가도 커밋된다 (noRollbackFor). */

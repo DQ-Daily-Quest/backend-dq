@@ -85,4 +85,9 @@ class UserController(private val userService: UserService) {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun updateFcmToken(@CurrentUser userId: Long, @Valid @RequestBody request: FcmTokenRequest) =
         userService.updateFcmToken(userId, request)
+
+    @Operation(summary = "푸시 알림 토큰 해제 (이 계정으로 푸시를 더 받지 않음)")
+    @DeleteMapping("/me/fcm-token")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun clearFcmToken(@CurrentUser userId: Long) = userService.clearFcmToken(userId)
 }

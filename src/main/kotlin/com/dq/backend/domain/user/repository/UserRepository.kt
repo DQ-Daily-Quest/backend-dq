@@ -27,6 +27,11 @@ interface UserRepository : JpaRepository<User, Long> {
     @Query("select u.fcmToken from User u where u.id in :userIds and u.fcmToken is not null")
     fun findFcmTokens(userIds: Collection<Long>): List<String>
 
+    /** 같은 기기 토큰을 가진 다른 계정에서 토큰을 뗀다 (한 기기에서 계정을 바꿨을 때 이전 계정으로 가던 푸시 차단). */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update User u set u.fcmToken = null where u.fcmToken = :token and u.id <> :userId")
+    fun detachFcmTokenFromOthers(token: String, userId: Long): Int
+
     /** 만료·무효 토큰 정리. 커밋 이후(afterCommit) 콜백에서 불리므로 자체 트랜잭션으로 실행한다. */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     @Modifying(clearAutomatically = true)

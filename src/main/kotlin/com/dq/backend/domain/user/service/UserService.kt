@@ -167,9 +167,20 @@ class UserService(
         user.deletedAt = Instant.now()
     }
 
+    /**
+     * 푸시 토큰 등록 (api.md 3.4). 기기 토큰은 한 계정에만 연결한다:
+     * 같은 토큰이 다른 계정에 남아 있으면 떼어 내, 계정을 바꾼 기기에 이전 계정의 푸시가 가지 않게 한다.
+     */
     @Transactional
     fun updateFcmToken(userId: Long, request: FcmTokenRequest) {
+        userRepository.detachFcmTokenFromOthers(request.token, userId)
         getUser(userId).fcmToken = request.token
+    }
+
+    /** 푸시 토큰 해제 (api.md 3.4). 이후 알림은 알림함에만 쌓인다. */
+    @Transactional
+    fun clearFcmToken(userId: Long) {
+        getUser(userId).fcmToken = null
     }
 
     private fun statsOf(user: User) = UserStats(
