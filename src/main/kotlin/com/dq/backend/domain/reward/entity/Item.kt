@@ -51,7 +51,7 @@ class Item(
     @Column(nullable = false)
     val active: Boolean = true,
 
-    /** 에셋 고유 코드 (GLB 파일 이름). 가구 등 코드가 없는 아이템은 null */
+    /** 에셋 고유 코드 (아바타: GLB 파일 이름, 가구: 에셋 ID). 임시 시드 아이템은 null */
     @Column(unique = true, length = 60)
     val code: String? = null,
 
