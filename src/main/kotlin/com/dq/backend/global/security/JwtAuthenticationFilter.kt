@@ -1,6 +1,8 @@
 package com.dq.backend.global.security
 
 import com.dq.backend.domain.user.repository.UserRepository
+import com.dq.backend.global.error.ErrorCode
+import com.dq.backend.global.error.ErrorJson
 import jakarta.servlet.FilterChain
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
@@ -43,7 +45,7 @@ class JwtAuthenticationFilter(
         when (val result = jwtProvider.parse(token)) {
             is JwtProvider.ParseResult.Valid -> {
                 if (!userRepository.existsByIdAndDeletedAtIsNull(result.userId)) {
-                    writeUnauthorized(response, "UNAUTHORIZED", "인증이 필요합니다.")
+                    ErrorJson.write(response, ErrorCode.UNAUTHORIZED)
                     return
                 }
                 val auth = UsernamePasswordAuthenticationToken(
@@ -54,8 +56,8 @@ class JwtAuthenticationFilter(
                 SecurityContextHolder.getContext().authentication = auth
                 chain.doFilter(request, response)
             }
-            JwtProvider.ParseResult.Expired -> writeUnauthorized(response, "TOKEN_EXPIRED", "토큰이 만료되었습니다.")
-            JwtProvider.ParseResult.Invalid -> writeUnauthorized(response, "UNAUTHORIZED", "인증이 필요합니다.")
+            JwtProvider.ParseResult.Expired -> ErrorJson.write(response, ErrorCode.TOKEN_EXPIRED)
+            JwtProvider.ParseResult.Invalid -> ErrorJson.write(response, ErrorCode.UNAUTHORIZED)
         }
     }
 
@@ -64,9 +66,4 @@ class JwtAuthenticationFilter(
         return header.takeIf { it.startsWith("Bearer ", ignoreCase = true) }?.substring(7)?.trim()?.ifEmpty { null }
     }
 
-    private fun writeUnauthorized(response: HttpServletResponse, code: String, message: String) {
-        response.status = HttpServletResponse.SC_UNAUTHORIZED
-        response.contentType = "application/json;charset=UTF-8"
-        response.writer.write("""{"code":"$code","message":"$message"}""")
-    }
 }

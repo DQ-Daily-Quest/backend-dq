@@ -8,6 +8,8 @@ import com.dq.backend.domain.user.repository.UserRepository
 import com.dq.backend.global.error.BusinessException
 import com.dq.backend.global.error.ErrorCode
 import com.dq.backend.global.mail.EmailSender
+import com.dq.backend.global.ratelimit.FixedWindowLimiter
+import com.dq.backend.global.ratelimit.LoginAttemptGuard
 import org.slf4j.LoggerFactory
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.stereotype.Service
@@ -31,6 +33,8 @@ class PasswordResetService(
     private val passwordEncoder: PasswordEncoder,
     private val refreshTokenService: RefreshTokenService,
     private val emailSender: EmailSender,
+    private val limiter: FixedWindowLimiter,
+    private val loginAttemptGuard: LoginAttemptGuard,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
     private val random = SecureRandom()
@@ -42,6 +46,11 @@ class PasswordResetService(
 
         /** 5번 틀려 잠긴 뒤 새 코드를 받을 수 있을 때까지의 시간(코드 발송 시각 기준). 추측을 하루 수백 번 이하로 묶는다. */
         const val LOCKOUT_SECONDS = 900L
+
+        /** 계정별 시간당 한도. 새 코드를 받아도 초기화되지 않는다 (4번 틀리고 새 코드를 받는 식으로 잠금을 피하지 못하게). */
+        const val MAX_CODES_PER_HOUR = 5
+        const val MAX_WRONG_PER_HOUR = 10
+        private const val BUDGET_WINDOW_SECONDS = 3600L
     }
 
     @Transactional
@@ -55,6 +64,10 @@ class PasswordResetService(
         val wait = if (existing != null && existing.attempts >= MAX_ATTEMPTS) LOCKOUT_SECONDS else RESEND_COOLDOWN_SECONDS
         if (existing != null && existing.sentAt.plusSeconds(wait).isAfter(now)) {
             log.debug("비밀번호 재설정 코드 재요청 무시 (대기 {}초) userId={}", wait, user.id)
+            return
+        }
+        if (limiter.tryAcquire("reset-code:${user.id}", MAX_CODES_PER_HOUR, BUDGET_WINDOW_SECONDS) != null) {
+            log.warn("비밀번호 재설정 코드 요청 한도 초과 userId={}", user.id)
             return
         }
         val code = "%06d".format(random.nextInt(1_000_000))
@@ -78,6 +91,7 @@ class PasswordResetService(
         codeRepository.delete(resetCode)
         refreshTokenService.revokeAll(user.id) // 모든 기기 로그아웃
         user.fcmToken = null // 로그아웃된 기기로 푸시가 가지 않게
+        user.email?.let(loginAttemptGuard::recordSuccess) // 비밀번호를 잊어 로그인이 잠긴 사람이 재설정 직후 바로 로그인할 수 있게
     }
 
     /** 실패 사유를 구분하지 않는다. 틀린 횟수는 예외가 나가도 커밋된다 (noRollbackFor). */
@@ -89,7 +103,12 @@ class PasswordResetService(
         if (resetCode.attempts >= MAX_ATTEMPTS || resetCode.expiresAt.isBefore(Instant.now())) {
             throw BusinessException(ErrorCode.INVALID_RESET_CODE)
         }
+        val wrongKey = "reset-wrong:${user.id}"
+        if (limiter.retryAfter(wrongKey, MAX_WRONG_PER_HOUR, BUDGET_WINDOW_SECONDS) != null) {
+            throw BusinessException(ErrorCode.INVALID_RESET_CODE) // 시간당 틀린 횟수 초과: 맞는 코드도 받지 않는다
+        }
         if (!MessageDigest.isEqual(resetCode.codeHash.toByteArray(), hash(user.id, code).toByteArray())) {
+            limiter.tryAcquire(wrongKey, MAX_WRONG_PER_HOUR, BUDGET_WINDOW_SECONDS)
             resetCode.attempts++
             throw BusinessException(ErrorCode.INVALID_RESET_CODE)
         }

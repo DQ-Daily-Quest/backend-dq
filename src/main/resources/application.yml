@@ -104,8 +104,10 @@ spring:
     show-sql: false
 
 server:
-  # 리버스 프록시(Caddy/nginx) 뒤에서 X-Forwarded-* 헤더를 신뢰해 https 스킴·클라이언트 IP 를 복원
-  forward-headers-strategy: framework
+  # 리버스 프록시(Caddy) 뒤에서 https 스킴과 클라이언트 IP 를 복원한다.
+  # native = 톰캣 RemoteIpValve: 내부망(도커 172.16/12 등)에서 온 요청의 X-Forwarded-For/Proto 만 믿는다.
+  # framework(ForwardedHeaderFilter)는 클라이언트가 직접 보낸 `Forwarded: for=...` 헤더까지 믿어 IP 를 속일 수 있어 쓰지 않는다.
+  forward-headers-strategy: native
   shutdown: graceful
 
 dq:

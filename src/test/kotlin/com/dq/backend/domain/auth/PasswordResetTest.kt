@@ -157,6 +157,34 @@ class PasswordResetTest {
     }
 
     @Test
+    fun `새 코드를 받아도 시간당 틀린 횟수는 초기화되지 않아 잠금을 피해 계속 추측할 수 없다`() {
+        val email = newAccount()
+        // 4번 틀리고(잠금 직전) 1분 뒤 새 코드를 받는 것을 반복
+        repeat(2) {
+            request(email).andExpect { status { isNoContent() } }
+            val code = mail.codeFor(email)!!
+            repeat(4) { verify(email, wrong(code)).andExpect { status { isBadRequest() } } }
+            codeRepository.findByUserId(userId(email))!!.let { it.sentAt = Instant.now().minusSeconds(61); codeRepository.save(it) }
+        }
+        request(email).andExpect { status { isNoContent() } }
+        val code = mail.codeFor(email)!!
+        repeat(2) { verify(email, wrong(code)).andExpect { status { isBadRequest() } } } // 누적 10번
+        assertEquals(2, codeRepository.findByUserId(userId(email))!!.attempts) // 이 코드 자체는 잠기지 않았지만
+        confirm(email, code).andExpect { status { isBadRequest() }; jsonPath("$.code") { value("INVALID_RESET_CODE") } } // 시간당 한도로 맞는 코드도 거절
+        login(email, "P@ssw0rd!").andExpect { status { isOk() } }
+    }
+
+    @Test
+    fun `한 계정이 한 시간에 받을 수 있는 코드는 5개까지다`() {
+        val email = newAccount()
+        repeat(7) {
+            request(email).andExpect { status { isNoContent() } }
+            codeRepository.findByUserId(userId(email))!!.let { it.sentAt = Instant.now().minusSeconds(61); codeRepository.save(it) }
+        }
+        assertEquals(5, mail.countFor(email))
+    }
+
+    @Test
     fun `만료된 코드는 쓸 수 없다`() {
         val email = newAccount()
         request(email).andExpect { status { isNoContent() } }
