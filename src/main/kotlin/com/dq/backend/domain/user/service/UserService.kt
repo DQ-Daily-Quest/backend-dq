@@ -26,6 +26,7 @@ import com.dq.backend.domain.user.dto.UserStats
 import com.dq.backend.domain.reward.service.DefaultItemService
 import com.dq.backend.domain.user.entity.Gender
 import com.dq.backend.domain.user.entity.User
+import com.dq.backend.domain.user.support.AccountRules
 import com.dq.backend.domain.user.repository.UserRepository
 import com.dq.backend.global.error.BusinessException
 import com.dq.backend.global.error.ErrorCode
@@ -67,7 +68,8 @@ class UserService(
     @Transactional
     fun updateMe(userId: Long, request: UpdateMeRequest): UserMeResponse {
         val user = getUser(userId)
-        request.nickname?.let { nickname ->
+        request.nickname?.let { raw ->
+            val nickname = AccountRules.nickname(raw)
             if (userRepository.existsByNicknameAndIdNot(nickname, userId)) {
                 throw BusinessException(ErrorCode.DUPLICATE_NICKNAME)
             }
@@ -134,9 +136,10 @@ class UserService(
     fun changePassword(userId: Long, request: ChangePasswordRequest) {
         val user = getUser(userId)
         val hash = user.passwordHash ?: throw BusinessException(ErrorCode.NO_PASSWORD_SET)
-        if (!passwordEncoder.matches(request.currentPassword, hash)) {
+        if (!AccountRules.passwordFits(request.currentPassword) || !passwordEncoder.matches(request.currentPassword, hash)) {
             throw BusinessException(ErrorCode.INVALID_CREDENTIALS, "현재 비밀번호가 일치하지 않습니다.")
         }
+        AccountRules.requireNewPassword(request.newPassword)
         if (request.currentPassword == request.newPassword) {
             throw BusinessException(ErrorCode.VALIDATION_ERROR, "새 비밀번호는 현재 비밀번호와 달라야 합니다.")
         }
@@ -153,7 +156,7 @@ class UserService(
         val user = getUser(userId)
         user.passwordHash?.let { hash ->
             val pw = request.password ?: throw BusinessException(ErrorCode.VALIDATION_ERROR, "password는 필수입니다.")
-            if (!passwordEncoder.matches(pw, hash)) throw BusinessException(ErrorCode.INVALID_CREDENTIALS)
+            if (!AccountRules.passwordFits(pw) || !passwordEncoder.matches(pw, hash)) throw BusinessException(ErrorCode.INVALID_CREDENTIALS)
         }
         if (roomRepository.existsByOwnerId(userId)) throw BusinessException(ErrorCode.OWNER_MUST_TRANSFER)
 
@@ -163,8 +166,22 @@ class UserService(
         user.email = null
         user.passwordHash = null
         user.fcmToken = null
-        user.nickname = "탈퇴회원$userId".take(12)
+        user.nickname = withdrawnNickname(userId)
         user.deletedAt = Instant.now()
+    }
+
+    /**
+     * 푸시 토큰 등록 (api.md 3.4). 기기 토큰은 한 계정에만 연결한다:
+     * 같은 토큰이 다른 계정에 남아 있으면 떼어 내, 계정을 바꾼 기기에 이전 계정의 푸시가 가지 않게 한다.
+     */
+    /** 탈퇴 닉네임. 접두사는 일반 사용자가 쓸 수 없지만, 규칙 이전에 만들어진 닉네임과 겹치면 임의 숫자로 피한다. */
+    private fun withdrawnNickname(userId: Long): String {
+        val base = "${AccountRules.WITHDRAWN_PREFIX}$userId".take(12)
+        if (!userRepository.existsByNicknameAndIdNot(base, userId)) return base
+        while (true) {
+            val candidate = "${AccountRules.WITHDRAWN_PREFIX}${(10_000_000..99_999_999).random()}"
+            if (!userRepository.existsByNickname(candidate)) return candidate
+        }
     }
 
     /**

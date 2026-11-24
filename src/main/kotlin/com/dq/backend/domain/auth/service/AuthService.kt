@@ -14,6 +14,7 @@ import com.dq.backend.domain.auth.dto.TokenResponse
 import com.dq.backend.domain.auth.dto.UserSummary
 import com.dq.backend.domain.reward.service.DefaultItemService
 import com.dq.backend.domain.user.entity.User
+import com.dq.backend.domain.user.support.AccountRules
 import com.dq.backend.domain.user.repository.UserRepository
 import com.dq.backend.global.error.BusinessException
 import com.dq.backend.global.error.ErrorCode
@@ -36,13 +37,16 @@ class AuthService(
 
     @Transactional
     fun signup(request: SignupRequest): SignupResponse {
-        if (userRepository.existsByEmail(request.email)) throw BusinessException(ErrorCode.DUPLICATE_EMAIL)
-        if (userRepository.existsByNickname(request.nickname)) throw BusinessException(ErrorCode.DUPLICATE_NICKNAME)
+        val email = AccountRules.normalizeEmail(request.email)
+        val nickname = AccountRules.nickname(request.nickname)
+        AccountRules.requireNewPassword(request.password)
+        if (userRepository.existsByEmail(email)) throw BusinessException(ErrorCode.DUPLICATE_EMAIL)
+        if (userRepository.existsByNickname(nickname)) throw BusinessException(ErrorCode.DUPLICATE_NICKNAME)
         val user = userRepository.save(
             User(
-                email = request.email,
+                email = email,
                 passwordHash = requireNotNull(passwordEncoder.encode(request.password)),
-                nickname = request.nickname,
+                nickname = nickname,
             ).apply { gender = request.gender },
         )
         defaultItemService.grantDefaults(user) // 공용 + 체형별 기본 아이템 지급·착용 (성별 미정이면 공용만)
@@ -51,10 +55,10 @@ class AuthService(
 
     @Transactional
     fun login(request: LoginRequest): TokenResponse {
-        val user = userRepository.findByEmail(request.email)?.takeIf { !it.isDeleted }
+        val user = userRepository.findByEmail(AccountRules.normalizeEmail(request.email))?.takeIf { !it.isDeleted }
             ?: throw BusinessException(ErrorCode.INVALID_CREDENTIALS)
         val hash = user.passwordHash ?: throw BusinessException(ErrorCode.INVALID_CREDENTIALS) // 소셜 전용 계정
-        if (!passwordEncoder.matches(request.password, hash)) {
+        if (!AccountRules.passwordFits(request.password) || !passwordEncoder.matches(request.password, hash)) {
             throw BusinessException(ErrorCode.INVALID_CREDENTIALS)
         }
         return issueTokens(user)
@@ -84,7 +88,7 @@ class AuthService(
     }
 
     private fun createSocialUser(profile: OAuthProfile): User {
-        val email = profile.email?.takeIf { !userRepository.existsByEmail(it) } // 이미 쓰는 이메일이면 비워 둔다(병합 안 함)
+        val email = profile.email?.let(AccountRules::normalizeEmail)?.takeIf { !userRepository.existsByEmail(it) } // 이미 쓰는 이메일이면 비워 둔다(병합 안 함)
         val user = userRepository.save(User(email = email, passwordHash = null, nickname = uniqueNickname(profile.nickname)))
         defaultItemService.grantDefaults(user)
         return user
@@ -92,7 +96,8 @@ class AuthService(
 
     /** 제공자 닉네임을 2~12자로 다듬고, 중복이면 숫자 접미사를 붙인다 */
     private fun uniqueNickname(raw: String?): String {
-        val base = raw?.trim()?.replace(Regex("\\s+"), "")?.take(10)?.takeIf { it.length >= 2 } ?: "사용자"
+        val base = raw?.trim()?.replace(Regex("\\s+"), "")?.take(10)
+            ?.takeIf { it.length >= 2 && !it.startsWith(AccountRules.WITHDRAWN_PREFIX) } ?: "사용자"
         if (!userRepository.existsByNickname(base)) return base
         var n = 1
         while (true) {
