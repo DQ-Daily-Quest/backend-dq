@@ -11,6 +11,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.context.annotation.Import
 import org.springframework.http.MediaType
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.delete
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.patch
 import org.springframework.test.web.servlet.post
@@ -201,6 +202,35 @@ class NotificationFlowTest {
         recorder.sent.clear()
         memberMission(owner.token, roomId)
         assertTrue(recorder.sent.none { "invalid:stale-token" in it.tokens })
+    }
+
+    @Test
+    fun `한 기기에서 계정을 바꾸거나 로그아웃하면 이전 계정의 푸시가 그 기기로 가지 않는다`() {
+        val owner = user("sw"); val a = user("swa"); val b = user("swb")
+        val roomId = room(owner.token); join(a.token, roomId); join(b.token, roomId)
+
+        // 같은 기기에서 a 로 쓰다가 (로그아웃 호출 없이) b 로 로그인 → 토큰은 b 에만 남는다
+        fcm(a.token, "shared-device"); fcm(b.token, "shared-device")
+        recorder.sent.clear()
+        memberMission(owner.token, roomId, assignee = a.id) // a 에게만 가는 알림
+        assertTrue(recorder.sent.none { "shared-device" in it.tokens })
+        assertEquals(1, ofType(a.token, "NEW_MEMBER_MISSION").size) // 알림함에는 그대로 쌓인다
+        memberMission(owner.token, roomId, assignee = b.id)
+        assertEquals(listOf("shared-device"), recorder.sent.single().tokens)
+
+        // 로그아웃하면 그 계정의 토큰이 풀린다
+        mockMvc.post("/api/v1/auth/logout") { header("Authorization", "Bearer ${b.token}") }.andExpect { status { isNoContent() } }
+        recorder.sent.clear()
+        memberMission(owner.token, roomId, assignee = b.id)
+        assertTrue(recorder.sent.isEmpty())
+
+        // 직접 해제: 다시 등록한 뒤 DELETE
+        fcm(a.token, "dev-a2")
+        mockMvc.delete("/api/v1/users/me/fcm-token") { header("Authorization", "Bearer ${a.token}") }.andExpect { status { isNoContent() } }
+        recorder.sent.clear()
+        memberMission(owner.token, roomId, assignee = a.id)
+        assertTrue(recorder.sent.isEmpty())
+        mockMvc.delete("/api/v1/users/me/fcm-token").andExpect { status { isUnauthorized() } }
     }
 
     @Test

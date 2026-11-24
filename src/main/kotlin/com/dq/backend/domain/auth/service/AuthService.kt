@@ -111,10 +111,14 @@ class AuthService(
         return issueTokens(user)
     }
 
-    /** 로그아웃: 이 사용자의 Refresh Token을 모두 폐기한다 (api.md 2.4). Access Token은 만료까지 유효. */
+    /**
+     * 로그아웃: 이 사용자의 Refresh Token을 모두 폐기하고 푸시 토큰을 뗀다 (api.md 2.4). Access Token은 만료까지 유효.
+     * 토큰을 떼지 않으면 로그아웃한 기기에 이 계정의 푸시가 계속 간다.
+     */
     @Transactional
     fun logout(userId: Long) {
         refreshTokenService.revokeAll(userId)
+        userRepository.findByIdOrNull(userId)?.fcmToken = null
     }
 
     private fun issueTokens(user: User) = TokenResponse(
