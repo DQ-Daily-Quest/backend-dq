@@ -21,14 +21,16 @@ data class ItemResponse(
     val modelUrl: String?,
     val isDefault: Boolean,
     val owned: Boolean,
-    /** 에셋 코드 (GLB 파일 이름). 가구 등은 null */
+    /** 에셋 코드 (아바타: GLB 파일 이름, 가구: 에셋 ID) */
     val code: String?,
     /** 착용 가능한 체형 (MALE | FEMALE). null = 공용 */
     val gender: Gender?,
+    /** 상점용 512×512 썸네일. null 이면 imageUrl 을 쓴다 */
+    val thumbnailUrl: String?,
 ) {
     companion object {
         fun from(i: Item, owned: Boolean) =
-            ItemResponse(i.id, i.name, i.type, i.category, i.price, i.imageUrl, i.modelUrl, i.isDefault, owned, i.code, i.gender)
+            ItemResponse(i.id, i.name, i.type, i.category, i.price, i.imageUrl, i.modelUrl, i.isDefault, owned, i.code, i.gender, i.thumbnailUrl)
     }
 }
 
@@ -48,11 +50,12 @@ data class MyItemResponse(
     val equipped: Boolean,
     val code: String?,
     val gender: Gender?,
+    val thumbnailUrl: String?,
 ) {
     companion object {
         fun from(i: Item, ui: UserItem, equipped: Boolean) = MyItemResponse(
             i.id, i.name, i.type, i.category, i.price, i.imageUrl, i.modelUrl, i.isDefault, true, ui.acquiredAt, ui.acquiredBy, equipped,
-            i.code, i.gender,
+            i.code, i.gender, i.thumbnailUrl,
         )
     }
 }

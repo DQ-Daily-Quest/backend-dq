@@ -43,7 +43,7 @@ class DecorFlowTest {
                     Item("비싼 침대", ItemType.FURNITURE, ItemCategory.BED, 9999),
                     Item("데코용 모자", ItemType.AVATAR, ItemCategory.HAT, 10),
                     Item("기본 방", ItemType.FURNITURE, ItemCategory.FLOOR, 0, isDefault = true, code = "t_room_16x16"),
-                    Item("테스트 러그", ItemType.FURNITURE, ItemCategory.DECO, 10, code = "t_rug"),
+                    Item("테스트 러그", ItemType.FURNITURE, ItemCategory.DECO, 10, imageUrl = "https://cdn.test/t_rug/t_rug.png", code = "t_rug", thumbnailUrl = "https://cdn.test/t_rug/t_rug_thumb.png"),
                 ),
             )
         }
@@ -148,6 +148,17 @@ class DecorFlowTest {
         assertEquals("DEFAULT", granted.get("acquiredBy").asString())
         assertEquals("FLOOR", granted.get("category").asString())
 
+        // 상점: 썸네일은 thumbnailUrl 로 따로 주고 imageUrl(방에 놓는 그림)은 그대로다. 썸네일이 없는 아이템은 null
+        mockMvc.get("/api/v1/shop/items/$rug") { header("Authorization", "Bearer $owner") }.andExpect {
+            status { isOk() }
+            jsonPath("$.imageUrl") { value("https://cdn.test/t_rug/t_rug.png") }
+            jsonPath("$.thumbnailUrl") { value("https://cdn.test/t_rug/t_rug_thumb.png") }
+        }
+        mockMvc.get("/api/v1/shop/items/$floor") { header("Authorization", "Bearer $owner") }.andExpect {
+            status { isOk() }; jsonPath("$.thumbnailUrl") { value(null) }
+        }
+        assertEquals(true, mine.first { it.get("itemId").asLong() == floor }.has("thumbnailUrl"))
+
         buy(owner, "테스트 러그")
         // 16칸 그리드 좌표(gridX/16)와 90도 단위 회전, 러그는 z=0
         mockMvc.put("/api/v1/rooms/$roomId/decorations") {
@@ -158,6 +169,9 @@ class DecorFlowTest {
             jsonPath("$.background.code") { value("t_room_16x16") }
             jsonPath("$.background.category") { value("FLOOR") }
             jsonPath("$.placements[0].item.code") { value("t_rug") }
+            jsonPath("$.placements[0].item.imageUrl") { value("https://cdn.test/t_rug/t_rug.png") }
+            jsonPath("$.placements[0].item.thumbnailUrl") { value("https://cdn.test/t_rug/t_rug_thumb.png") }
+            jsonPath("$.background.thumbnailUrl") { value(null) }
             jsonPath("$.placements[0].x") { value(0.9375) }
             jsonPath("$.placements[0].y") { value(0.0625) }
             jsonPath("$.placements[0].rotation") { value(270) }
