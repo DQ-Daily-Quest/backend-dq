@@ -13,6 +13,9 @@ spring:
     enabled: false
 
 dq:
+  rate-limit:
+    # 테스트는 모두 같은 IP(127.0.0.1)로 수백 번 가입·로그인하므로 끈다. RateLimitTest 만 켠다.
+    enabled: false
   jwt:
     secret: test-secret-key-for-unit-tests-at-least-32-bytes-long
     access-token-expiry-seconds: 1800

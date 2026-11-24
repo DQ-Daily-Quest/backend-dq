@@ -1,5 +1,6 @@
 package com.dq.backend.global.error
 
+import com.dq.backend.global.ratelimit.TooManyRequestsException
 import org.slf4j.LoggerFactory
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.dao.OptimisticLockingFailureException
@@ -24,6 +25,12 @@ import org.springframework.web.servlet.resource.NoResourceFoundException
 class GlobalExceptionHandler {
 
     private val log = LoggerFactory.getLogger(javaClass)
+
+    @ExceptionHandler(TooManyRequestsException::class)
+    fun handleTooManyRequests(e: TooManyRequestsException): ResponseEntity<ErrorResponse> =
+        ResponseEntity.status(e.errorCode.status)
+            .header("Retry-After", e.retryAfterSeconds.toString())
+            .body(ErrorResponse.of(e.errorCode, e.message))
 
     @ExceptionHandler(BusinessException::class)
     fun handleBusiness(e: BusinessException): ResponseEntity<ErrorResponse> {
