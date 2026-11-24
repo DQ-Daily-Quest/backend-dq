@@ -27,7 +27,6 @@ interface MissionRepository : JpaRepository<Mission, Long> {
         where m.roomId = :roomId
           and (:type is null or m.type = :type)
           and (:activeFlag is null or (:activeFlag = true and m.dueAt > :now) or (:activeFlag = false and m.dueAt <= :now))
-        order by m.dueAt asc, m.createdAt desc
         """,
     )
     fun findByRoom(roomId: Long, type: MissionType?, activeFlag: Boolean?, now: Instant, pageable: Pageable): Page<Mission>

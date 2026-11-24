@@ -243,4 +243,19 @@ class RoomFlowTest {
         mockMvc.delete("/api/v1/rooms/$privId") { header("Authorization", "Bearer $guest") }.andExpect { status { isForbidden() } }
         mockMvc.delete("/api/v1/rooms/$privId") { header("Authorization", "Bearer $owner") }.andExpect { status { isNoContent() } }
     }
+
+    @Test
+    fun `공백뿐이거나 공백을 떼면 한 글자인 룸 이름은 만들 수도 바꿀 수도 없다`() {
+        val owner = user("blank")
+        mockMvc.post("/api/v1/rooms") { header("Authorization", "Bearer $owner"); contentType = MediaType.APPLICATION_JSON; content = """{"name":"  a  ","isPublic":true}""" }
+            .andExpect { status { isBadRequest() }; jsonPath("$.code") { value("VALIDATION_ERROR") } }
+        val roomId = objectMapper.readTree(
+            mockMvc.post("/api/v1/rooms") { header("Authorization", "Bearer $owner"); contentType = MediaType.APPLICATION_JSON; content = """{"name":"  이름 있는 방  ","isPublic":true}""" }
+                .andExpect { status { isCreated() }; jsonPath("$.name") { value("이름 있는 방") } }.andReturn().response.contentAsString,
+        ).get("roomId").asLong()
+        mockMvc.patch("/api/v1/rooms/$roomId") { header("Authorization", "Bearer $owner"); contentType = MediaType.APPLICATION_JSON; content = """{"name":"    "}""" }
+            .andExpect { status { isBadRequest() } }
+        mockMvc.get("/api/v1/rooms/$roomId") { header("Authorization", "Bearer $owner") }
+            .andExpect { status { isOk() }; jsonPath("$.name") { value("이름 있는 방") } }
+    }
 }

@@ -103,7 +103,7 @@ class RoomService(
     fun create(userId: Long, request: CreateRoomRequest): CreateRoomResponse {
         val room = roomRepository.save(
             Room(
-                name = request.name.trim(),
+                name = roomName(request.name),
                 description = request.description?.trim()?.ifBlank { null },
                 isPublic = request.isPublic,
                 ownerId = userId,
@@ -119,7 +119,7 @@ class RoomService(
     fun update(userId: Long, roomId: Long, request: UpdateRoomRequest): RoomDetailResponse {
         val room = getRoom(roomId)
         requireOwner(room, userId)
-        request.name?.let { room.name = it.trim() }
+        request.name?.let { room.name = roomName(it) }
         request.description?.let { room.description = it.trim().ifBlank { null } }
         request.maxMembers?.let {
             if (it < roomMemberRepository.countByIdRoomId(roomId)) throw BusinessException(ErrorCode.MAX_MEMBERS_BELOW_CURRENT)
@@ -268,5 +268,10 @@ class RoomService(
             todayMission = if (myRole != null) appMissionService.getOrCreateTodayOrNull(room.id)?.let { TodayMissionBrief(it.id, it.content) } else null,
             createdAt = room.createdAt,
         )
+    }
+
+    /** 앞뒤 공백을 뗀 뒤의 길이로 검사한다 (공백만 보내 빈 이름이 저장되는 것을 막는다). */
+    private fun roomName(raw: String): String = raw.trim().also {
+        if (it.length < 2) throw BusinessException(ErrorCode.VALIDATION_ERROR, "룸 이름은 2~20자여야 합니다.")
     }
 }

@@ -137,8 +137,9 @@ class ProofService(
         val room = roomRepository.findByIdOrNull(mission.roomId) ?: throw NotFoundException(ErrorCode.ROOM_NOT_FOUND)
         // 읽음 표시 (스토리 링)
         if (proof.userId != userId) {
-            val id = ProofViewId(proofId, userId)
-            viewRepository.findByIdOrNull(id)?.let { it.viewedAt = Instant.now() } ?: viewRepository.save(ProofView(id))
+            // 같은 화면이 동시에 두 번 열려도(재시도, 위젯 재빌드) 한쪽이 PK 충돌로 실패하지 않게 한다
+            val now = Instant.now()
+            if (viewRepository.touch(proofId, userId, now) == 0) viewRepository.insertIfAbsent(proofId, userId, now)
         }
         return ProofDetailResponse.from(toResponse(proof, userId, withVoters = true), MissionBrief.from(mission), RoomRef(room.id, room.name))
     }
@@ -164,14 +165,16 @@ class ProofService(
         val rejected = votes.count { it.vote == Vote.REJECT }
         val required = requiredVotes(mission, roomMemberRepository.countByIdRoomId(mission.roomId))
 
+        // 방금 던진 표의 방향으로만 확정한다. 투표 도중 멤버가 나가 필요한 표 수가 줄어든 경우,
+        // 이미 승인 표가 기준을 채우고 있어도 "거절"을 누른 사람 때문에 승인으로 확정되면 안 된다.
         var reward = null as com.dq.backend.domain.mission.dto.RewardResponse?
         when {
-            approved >= required -> {
+            vote == Vote.APPROVE && approved >= required -> {
                 proof.finalize(ProofStatus.APPROVED)
                 reward = rewardService.grantForApprovedProof(proof.userId, mission, proof.id) // 같은 트랜잭션, 1회
                 notifyFinalized(proof, mission, reward)
             }
-            rejected >= required -> {
+            vote == Vote.REJECT && rejected >= required -> {
                 proof.finalize(ProofStatus.REJECTED)
                 notifyFinalized(proof, mission, null)
             }
@@ -191,8 +194,7 @@ class ProofService(
         val proof = getProof(proofId)
         requireMember(getMission(proof.missionId).roomId, userId)
         if (emoji !in ALLOWED_EMOJIS) throw BusinessException(ErrorCode.INVALID_EMOJI)
-        val id = ProofReactionId(proofId, userId, emoji)
-        if (!reactionRepository.existsById(id)) reactionRepository.save(ProofReaction(id))
+        reactionRepository.insertIfAbsent(proofId, userId, emoji) // 연속 탭으로 같은 요청이 겹쳐도 한 번만 들어간다
         return reactions(proofId, userId)
     }
 

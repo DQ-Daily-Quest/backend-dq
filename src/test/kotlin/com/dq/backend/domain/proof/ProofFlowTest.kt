@@ -12,6 +12,7 @@ import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.delete
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.multipart
+import org.springframework.test.web.servlet.patch
 import org.springframework.test.web.servlet.post
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
@@ -298,5 +299,88 @@ class ProofFlowTest {
             file(MockMultipartFile("file", "a.gif", "image/gif", byteArrayOf(1, 2, 3)))
             header("Authorization", "Bearer $owner")
         }.andExpect { status { isBadRequest() }; jsonPath("$.code") { value("UNSUPPORTED_MEDIA_TYPE") } }
+    }
+
+    private fun vote(token: String, proofId: Long, vote: String) =
+        mockMvc.post("/api/v1/proofs/$proofId/${if (vote == "APPROVE") "approve" else "reject"}") { header("Authorization", "Bearer $token") }
+
+    private fun todayMission(token: String, roomId: Long): Long =
+        parse(mockMvc.get("/api/v1/rooms/$roomId/missions/today") { header("Authorization", "Bearer $token") }.andReturn().response.contentAsString).get("missionId").asLong()
+
+    @Test
+    fun `투표 도중 멤버가 나가 기준이 줄어도 거절 표로 승인되지 않는다`() {
+        val a = user("va"); val b = user("vb"); val c = user("vc"); val d = user("vd")
+        val roomId = room(a); join(b, roomId); join(c, roomId); join(d, roomId) // 4명 → 필요한 표 2
+        val proofId = parse(submitText(a, todayMission(a, roomId)).andReturn().response.contentAsString).get("proofId").asLong()
+        vote(b, proofId, "APPROVE").andExpect { status { isOk() }; jsonPath("$.status") { value("PENDING") } }
+        mockMvc.delete("/api/v1/rooms/$roomId/leave") { header("Authorization", "Bearer $d") }.andExpect { status { isNoContent() } } // 3명 → 필요한 표 1
+
+        // 승인 1표가 이미 기준(1)을 채웠지만, 거절을 누른 사람 때문에 승인으로 확정되면 안 된다
+        vote(c, proofId, "REJECT").andExpect { status { isOk() }; jsonPath("$.status") { value("REJECTED") } }
+        assertEquals(0, me(a).get("coins").asInt())
+    }
+
+    @Test
+    fun `기준이 줄어든 뒤 승인 표가 들어오면 승인된다`() {
+        val a = user("wa"); val b = user("wb"); val c = user("wc"); val d = user("wd")
+        val roomId = room(a); join(b, roomId); join(c, roomId); join(d, roomId)
+        val proofId = parse(submitText(a, todayMission(a, roomId)).andReturn().response.contentAsString).get("proofId").asLong()
+        vote(b, proofId, "REJECT").andExpect { jsonPath("$.status") { value("PENDING") } }
+        mockMvc.delete("/api/v1/rooms/$roomId/leave") { header("Authorization", "Bearer $d") }.andExpect { status { isNoContent() } }
+        vote(c, proofId, "APPROVE").andExpect { status { isOk() }; jsonPath("$.status") { value("APPROVED") } }
+        assertTrue(me(a).get("coins").asInt() > 0)
+    }
+
+    @Test
+    fun `같은 인증을 여러 번 열거나 같은 리액션을 연달아 눌러도 오류가 없다`() {
+        val a = user("ia"); val b = user("ib")
+        val roomId = room(a); join(b, roomId)
+        val proofId = parse(submitText(a, todayMission(a, roomId)).andReturn().response.contentAsString).get("proofId").asLong()
+        repeat(3) { mockMvc.get("/api/v1/proofs/$proofId") { header("Authorization", "Bearer $b") }.andExpect { status { isOk() } } }
+        repeat(3) {
+            mockMvc.post("/api/v1/proofs/$proofId/reactions") { header("Authorization", "Bearer $b"); contentType = json; content = """{"emoji":"❤️"}""" }
+                .andExpect { status { isOk() }; jsonPath("$[0].count") { value(1) } }
+        }
+        // 읽음 표시가 남는다 (피드의 viewed)
+        val feed = parse(mockMvc.get("/api/v1/rooms/$roomId/feed") { header("Authorization", "Bearer $b") }.andReturn().response.contentAsString)
+        assertTrue(feed.get("content").toList().first { it.get("proofId").asLong() == proofId }.get("viewed").asBoolean())
+    }
+
+    @Test
+    fun `거절된 인증만 남은 미션은 고치고 지울 수 있고 마감은 30일을 넘길 수 없다`() {
+        val a = user("ma"); val b = user("mb")
+        val roomId = room(a); join(b, roomId)
+        val missionId = memberMission(a, roomId)
+        val proofId = parse(submitText(b, missionId).andReturn().response.contentAsString).get("proofId").asLong()
+        // 대기 중인 인증이 있으면 그대로 막힌다
+        mockMvc.delete("/api/v1/missions/$missionId") { header("Authorization", "Bearer $a") }.andExpect { status { isConflict() }; jsonPath("$.code") { value("MISSION_HAS_PROOFS") } }
+        vote(a, proofId, "REJECT").andExpect { jsonPath("$.status") { value("REJECTED") } }
+
+        mockMvc.patch("/api/v1/missions/$missionId") { header("Authorization", "Bearer $a"); contentType = json; content = """{"content":"   "}""" }
+            .andExpect { status { isBadRequest() } }
+        mockMvc.patch("/api/v1/missions/$missionId") { header("Authorization", "Bearer $a"); contentType = json; content = """{"content":"  고친 미션  "}""" }
+            .andExpect { status { isOk() }; jsonPath("$.content") { value("고친 미션") } }
+        mockMvc.patch("/api/v1/missions/$missionId") { header("Authorization", "Bearer $a"); contentType = json; content = """{"dueAt":"${Instant.now().plusSeconds(31L * 86400)}"}""" }
+            .andExpect { status { isBadRequest() } }
+        mockMvc.delete("/api/v1/missions/$missionId") { header("Authorization", "Bearer $a") }.andExpect { status { isNoContent() } }
+        mockMvc.get("/api/v1/proofs/$proofId") { header("Authorization", "Bearer $a") }.andExpect { status { isNotFound() } }
+
+        mockMvc.post("/api/v1/rooms/$roomId/missions") { header("Authorization", "Bearer $a"); contentType = json; content = """{"content":"먼 미래","rewardCoins":50,"dueAt":"2099-01-01T00:00:00Z"}""" }
+            .andExpect { status { isBadRequest() } }
+        mockMvc.post("/api/v1/rooms/$roomId/missions") { header("Authorization", "Bearer $a"); contentType = json; content = """{"content":"  a  ","rewardCoins":50}""" }
+            .andExpect { status { isBadRequest() } }
+    }
+
+    @Test
+    fun `마감된 미션 목록은 최근 것부터 나온다`() {
+        val a = user("oa")
+        val roomId = room(a)
+        val ids = (1..3).map { memberMission(a, roomId, dueAt = Instant.now().plusSeconds(3600L * it)) }
+        // 진행 중: 마감이 가까운 것부터
+        val active = parse(mockMvc.get("/api/v1/rooms/$roomId/missions") { header("Authorization", "Bearer $a"); param("type", "MEMBER") }.andReturn().response.contentAsString)
+        assertEquals(ids, active.get("content").toList().map { it.get("missionId").asLong() })
+        // 전체: 마감이 늦은(최근) 것부터
+        val all = parse(mockMvc.get("/api/v1/rooms/$roomId/missions") { header("Authorization", "Bearer $a"); param("type", "MEMBER"); param("status", "ALL") }.andReturn().response.contentAsString)
+        assertEquals(ids.reversed(), all.get("content").toList().map { it.get("missionId").asLong() })
     }
 }

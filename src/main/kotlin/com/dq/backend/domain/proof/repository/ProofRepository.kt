@@ -21,6 +21,7 @@ interface ProofRepository : JpaRepository<Proof, Long> {
 
     fun existsByMissionIdAndUserIdAndStatusIn(missionId: Long, userId: Long, statuses: Collection<ProofStatus>): Boolean
     fun existsByMissionId(missionId: Long): Boolean
+    fun existsByMissionIdAndStatusIn(missionId: Long, statuses: Collection<ProofStatus>): Boolean
     fun findAllByMissionIdOrderByCreatedAtDesc(missionId: Long): List<Proof>
     fun countByUserIdAndStatus(userId: Long, status: ProofStatus): Long
 
