@@ -14,5 +14,6 @@ WORKDIR /app
 COPY --from=build /workspace/build/libs/*.jar app.jar
 USER app
 EXPOSE 8080
-ENV JAVA_OPTS="-XX:MaxRAMPercentage=70 -Duser.timezone=UTC"
+# 힙은 컨테이너 메모리 한도(compose.prod.yaml 의 mem_limit)의 55%. 힙이 바닥나면 반쯤 죽은 채 버티지 말고 종료해 Docker 가 다시 띄우게 한다.
+ENV JAVA_OPTS="-XX:MaxRAMPercentage=55 -XX:+ExitOnOutOfMemoryError -Duser.timezone=UTC"
 ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar app.jar"]

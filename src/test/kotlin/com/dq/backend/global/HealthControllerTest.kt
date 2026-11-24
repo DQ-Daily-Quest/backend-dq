@@ -15,7 +15,7 @@ class HealthControllerTest {
     lateinit var mockMvc: MockMvc
 
     @Test
-    fun `헬스체크는 인증 없이 200과 UP을 반환한다`() {
+    fun `헬스체크는 인증 없이 DB 연결을 확인하고 200과 UP을 반환한다`() {
         mockMvc.get("/api/v1/health")
             .andExpect {
                 status { isOk() }

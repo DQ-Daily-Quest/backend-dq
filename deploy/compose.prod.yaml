@@ -19,6 +19,15 @@ services:
   app:
     image: ${APP_IMAGE}
     restart: unless-stopped
+    # 서버 메모리 2GB 중 앱이 쓸 수 있는 상한. 넘으면 앱 컨테이너만 재시작되고 postgres 는 살아남는다. (평소 사용량 약 530MB)
+    mem_limit: 1200m
+    # 종료 신호 뒤 진행 중인 요청(업로드 등)을 마칠 시간. 기본 10초면 스프링의 graceful shutdown 이 잘린다.
+    stop_grace_period: 40s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
     env_file: .env
     environment:
       SPRING_PROFILES_ACTIVE: prod

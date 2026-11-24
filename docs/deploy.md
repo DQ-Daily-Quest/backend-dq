@@ -128,6 +128,17 @@ nano .env        # DOMAIN, APP_IMAGE(ECR_IMAGE 값), POSTGRES_PASSWORD, JWT_SECR
 
 확인: `curl https://<DOMAIN>/api/v1/health` 가 `{"status":"UP"}` 이면 끝.
 
+`/api/v1/health` 는 DB 연결까지 확인한다. DB 에 닿지 못하면 503 + `DOWN` 이라 Route 53 알람과 배포 스크립트가 함께 감지한다.
+
+### 메모리
+
+- 서버 2GB 중 앱 컨테이너 상한은 1,200MB(`compose.prod.yaml` 의 `mem_limit`), 자바 힙은 그 55%. 힙이 바닥나면 JVM 이 종료되고 Docker 가 다시 띄운다.
+- 호스트에 1GB 스왑 파일(`/swapfile`)을 둔다: `sudo fallocate -l 1G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile && echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab`
+
+### 롤백
+
+배포할 때마다 이미지가 `:<커밋 SHA>` 태그로도 올라간다. 되돌리려면 서버 `.env` 의 `APP_IMAGE` 끝을 `:latest` 대신 이전 커밋 SHA 로 바꾸고 `./update.sh` 를 실행한다. 고친 뒤에는 `:latest` 로 되돌린다.
+
 ## 3. GitHub 쪽 설정 (자동 배포)
 
 저장소 **Settings → Secrets and variables → Actions → Variables** 에 세 개만 넣는다. Secrets 는 없다.
