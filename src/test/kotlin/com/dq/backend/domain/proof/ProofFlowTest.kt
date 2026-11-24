@@ -281,6 +281,19 @@ class ProofFlowTest {
         val path = url.substringAfter("http://localhost:8080")
         mockMvc.get(path).andExpect { status { isOk() } } // 공개 경로, 인증 불필요
 
+        // 큰 사진은 건너뛰며 읽어 썸네일을 만들지만, 응답의 크기는 원본 그대로다
+        val big = ByteArrayOutputStream().also { ImageIO.write(BufferedImage(4000, 3000, BufferedImage.TYPE_INT_RGB), "jpg", it) }.toByteArray()
+        mockMvc.multipart(HttpMethod.POST, "/api/v1/uploads") {
+            file(MockMultipartFile("file", "big.jpg", "image/jpeg", big)); header("Authorization", "Bearer $owner")
+        }.andExpect { status { isCreated() }; jsonPath("$.width") { value(4000) }; jsonPath("$.height") { value(3000) }; jsonPath("$.thumbnailUrl") { exists() } }
+
+        // 파일은 작아도 해상도가 1억 화소를 넘으면 펼치지 않고 거절한다 (메모리 보호)
+        val bomb = ByteArrayOutputStream().also { ImageIO.write(BufferedImage(12000, 9000, BufferedImage.TYPE_BYTE_BINARY), "png", it) }.toByteArray()
+        assertTrue(bomb.size < 1024 * 1024)
+        mockMvc.multipart(HttpMethod.POST, "/api/v1/uploads") {
+            file(MockMultipartFile("file", "bomb.png", "image/png", bomb)); header("Authorization", "Bearer $owner")
+        }.andExpect { status { isBadRequest() }; jsonPath("$.code") { value("FILE_TOO_LARGE") } }
+
         mockMvc.multipart(HttpMethod.POST, "/api/v1/uploads") {
             file(MockMultipartFile("file", "a.gif", "image/gif", byteArrayOf(1, 2, 3)))
             header("Authorization", "Bearer $owner")

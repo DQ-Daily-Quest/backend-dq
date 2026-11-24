@@ -25,6 +25,9 @@ class UploadService(private val storage: StorageService) {
         const val IMAGE_MAX_BYTES = 10L * 1024 * 1024
         const val VIDEO_MAX_BYTES = 50L * 1024 * 1024
         const val THUMB_MAX_PX = 400
+
+        /** 이보다 큰 해상도는 받지 않는다 (작은 파일로 위장한 초대형 이미지가 메모리를 다 쓰는 것을 막는다). 1억 화소 = 최신 폰 최고 해상도 수준 */
+        const val IMAGE_MAX_PIXELS = 100_000_000L
         private val IMAGE_TYPES = mapOf("image/jpeg" to "jpg", "image/png" to "png", "image/webp" to "webp")
         private val VIDEO_TYPES = mapOf("video/mp4" to "mp4")
     }
@@ -41,10 +44,10 @@ class UploadService(private val storage: StorageService) {
                 if (file.size > IMAGE_MAX_BYTES) throw BusinessException(ErrorCode.FILE_TOO_LARGE, "이미지는 최대 10MB입니다.")
                 val bytes = file.bytes
                 val ext = IMAGE_TYPES.getValue(contentType)
+                val decoded = decodeForThumbnail(bytes) // 해상도 검사를 저장보다 먼저 한다. webp 등 읽지 못하는 형식은 null
                 val url = storage.store("$keyPrefix.$ext", bytes, contentType)
-                val image = runCatching { ImageIO.read(ByteArrayInputStream(bytes)) }.getOrNull() // webp 등은 null
-                val thumbUrl = image?.let { storage.store("${keyPrefix}_thumb.jpg", thumbnail(it), "image/jpeg") }
-                UploadResponse(url, thumbUrl, MediaType.IMAGE, image?.width, image?.height)
+                val thumbUrl = decoded?.let { storage.store("${keyPrefix}_thumb.jpg", thumbnail(it.image), "image/jpeg") }
+                UploadResponse(url, thumbUrl, MediaType.IMAGE, decoded?.width, decoded?.height)
             }
             contentType in VIDEO_TYPES -> {
                 if (file.size > VIDEO_MAX_BYTES) throw BusinessException(ErrorCode.FILE_TOO_LARGE, "영상은 최대 50MB입니다.")
@@ -52,6 +55,34 @@ class UploadService(private val storage: StorageService) {
                 UploadResponse(url, null, MediaType.VIDEO, null, null)
             }
             else -> throw BusinessException(ErrorCode.UNSUPPORTED_MEDIA_TYPE, "jpg, png, webp, mp4만 업로드할 수 있습니다.")
+        }
+    }
+
+    private class Decoded(val image: BufferedImage, val width: Int, val height: Int)
+
+    /**
+     * 썸네일용으로만 디코딩한다. 원본 전체를 펼치면 1,200만 화소 사진 한 장이 약 50MB 를 쓰므로,
+     * 헤더에서 크기만 먼저 읽고 썸네일의 두 배 정도로 건너뛰며(subsampling) 읽는다. width/height 는 원본 값이다.
+     */
+    private fun decodeForThumbnail(bytes: ByteArray): Decoded? {
+        val input = ImageIO.createImageInputStream(ByteArrayInputStream(bytes)) ?: return null
+        input.use {
+            val reader = ImageIO.getImageReaders(it).asSequence().firstOrNull() ?: return null
+            try {
+                reader.setInput(it, true, true)
+                val w = reader.getWidth(0)
+                val h = reader.getHeight(0)
+                if (w.toLong() * h > IMAGE_MAX_PIXELS) throw BusinessException(ErrorCode.FILE_TOO_LARGE, "이미지 해상도가 너무 큽니다.")
+                val step = maxOf(1, maxOf(w, h) / (THUMB_MAX_PX * 2))
+                val param = reader.defaultReadParam.apply { setSourceSubsampling(step, step, 0, 0) }
+                return Decoded(reader.read(0, param), w, h)
+            } catch (e: BusinessException) {
+                throw e
+            } catch (e: Exception) {
+                return null // 깨진 이미지: 원본만 저장하고 썸네일은 생략 (기존 동작)
+            } finally {
+                reader.dispose()
+            }
         }
     }
 
