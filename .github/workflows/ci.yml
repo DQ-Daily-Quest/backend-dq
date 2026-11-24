@@ -1,13 +1,32 @@
 name: CI
 
+# PR 에서 직접 돌고, Deploy 워크플로가 배포 전에 다시 부른다(workflow_call). main 푸시에서는 Deploy 안에서만 돈다.
 on:
   pull_request:
-  push:
-    branches: [main]
+  workflow_call:
 
 jobs:
   test:
     runs-on: ubuntu-latest
+    # 운영과 같은 PostgreSQL 16. PostgresMigrationTest 가 여기에 Flyway 마이그레이션을 전부 적용해 본다.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: dq_test
+          POSTGRES_USER: dq
+          POSTGRES_PASSWORD: dq
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U dq -d dq_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      DQ_TEST_PG_URL: jdbc:postgresql://localhost:5432/dq_test
+      DQ_TEST_PG_USER: dq
+      DQ_TEST_PG_PASSWORD: dq
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -16,6 +35,10 @@ jobs:
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
       - run: chmod +x gradlew && ./gradlew test --no-daemon
+      - name: PostgreSQL 마이그레이션 테스트가 실제로 돌았는지 확인
+        run: |
+          f=build/test-results/test/TEST-com.dq.backend.global.PostgresMigrationTest.xml
+          test -f "$f" && grep -q 'tests="2"' "$f" && grep -q 'skipped="0"' "$f" && grep -q 'failures="0"' "$f"
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
