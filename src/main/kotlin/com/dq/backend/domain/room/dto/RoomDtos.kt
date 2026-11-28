@@ -55,6 +55,9 @@ data class TransferOwnerRequest(@field:NotNull val userId: Long)
 
 data class InviteCodeResponse(val inviteCode: String)
 
+/** POST /rooms/{roomId}/view (api.md 4.14) */
+data class RoomViewResponse(val roomId: Long, val viewCount: Long)
+
 /** 목록 항목 (api.md 4.1, 4.2) */
 data class RoomSummaryResponse(
     val roomId: Long,
@@ -64,7 +67,7 @@ data class RoomSummaryResponse(
     val memberCount: Long,
     val maxMembers: Int,
     val thumbnailUrl: String?,
-    /** 룸 상세가 열린 횟수. 기본 정렬 기준 */
+    /** 조회수(4.14 조회 기록 횟수). 기본 정렬 기준 */
     val viewCount: Long,
     val isHot: Boolean,
     val joined: Boolean,
