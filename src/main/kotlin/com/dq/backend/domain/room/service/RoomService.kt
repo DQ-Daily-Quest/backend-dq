@@ -28,8 +28,6 @@ import org.springframework.data.domain.PageRequest
 import org.springframework.data.repository.findByIdOrNull
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
-import java.time.Duration
-import java.time.Instant
 
 @Service
 @Transactional(readOnly = true)
@@ -42,13 +40,14 @@ class RoomService(
     private val proofRepository: ProofRepository,
 ) {
     companion object {
-        /** isHot: 인기 점수 상위 N개 (api.md 12장 #4 기본안) */
+        /** isHot: 조회수 상위 N개 (api.md 12장 #4 기본안). 조회수 0인 룸에는 붙이지 않는다. */
         const val HOT_ROOM_COUNT = 3
         const val MAX_PAGE_SIZE = 100
-        val POPULARITY_WINDOW: Duration = Duration.ofDays(7)
     }
 
-    private fun popularitySince() = Instant.now().minus(POPULARITY_WINDOW)
+    private fun hotRoomIds(): Set<Long> =
+        roomRepository.findPublicByViewCount("", PageRequest.of(0, HOT_ROOM_COUNT))
+            .content.filter { it.room.viewCount > 0 }.map { it.room.id }.toSet()
 
     // ---------- 조회 ----------
 
@@ -58,18 +57,16 @@ class RoomService(
         val kw = keyword?.trim().orEmpty()
         val result = when (sort?.substringBefore(',')) {
             "createdAt" -> roomRepository.findPublicByCreatedAt(kw, pageable)
-            else -> roomRepository.findPublicByPopularity(kw, popularitySince(), pageable)
+            else -> roomRepository.findPublicByViewCount(kw, pageable)
         }
-        val hotIds = roomRepository.findPublicByPopularity("", popularitySince(), PageRequest.of(0, HOT_ROOM_COUNT))
-            .content.map { it.room.id }.toSet()
+        val hotIds = hotRoomIds()
         val joinedIds = roomMemberRepository.findJoinedRoomIds(userId, result.content.map { it.room.id })
         return PageResponse.from(result) { toSummary(it, isHot = it.room.id in hotIds, joined = it.room.id in joinedIds) }
     }
 
     /** 4.2 내 룸 목록 */
     fun listMine(userId: Long): List<RoomSummaryResponse> {
-        val hotIds = roomRepository.findPublicByPopularity("", popularitySince(), PageRequest.of(0, HOT_ROOM_COUNT))
-            .content.map { it.room.id }.toSet()
+        val hotIds = hotRoomIds()
         return roomRepository.findMine(userId).map {
             toSummary(it, isHot = it.room.id in hotIds, joined = true).copy(
                 todayMissionDone = userId in todayDoneUserIds(it.room.id),
@@ -78,12 +75,14 @@ class RoomService(
         }
     }
 
-    /** 4.4 룸 상세. 비공개 룸은 멤버만. */
+    /** 4.4 룸 상세. 비공개 룸은 멤버만. 열 수 있었던 조회마다 조회수가 1 오른다. */
+    @Transactional
     fun getDetail(userId: Long, roomId: Long): RoomDetailResponse {
         val room = getRoom(roomId)
         val membership = roomMemberRepository.findByIdRoomIdAndIdUserId(roomId, userId)
         if (!room.isPublic && membership == null) throw ForbiddenException()
-        return toDetail(room, membership?.role)
+        roomRepository.incrementViewCount(roomId)
+        return toDetail(room, membership?.role, viewCount = room.viewCount + 1)
     }
 
     /** 4.10 멤버 목록 (멤버만) */
@@ -249,11 +248,12 @@ class RoomService(
         memberCount = rc.memberCount,
         maxMembers = rc.room.maxMembers,
         thumbnailUrl = rc.room.thumbnailUrl,
+        viewCount = rc.room.viewCount,
         isHot = isHot,
         joined = joined,
     )
 
-    private fun toDetail(room: Room, myRole: RoomRole?): RoomDetailResponse {
+    private fun toDetail(room: Room, myRole: RoomRole?, viewCount: Long = room.viewCount): RoomDetailResponse {
         val owner = userRepository.findByIdOrNull(room.ownerId) ?: throw NotFoundException(ErrorCode.USER_NOT_FOUND)
         return RoomDetailResponse(
             roomId = room.id,
@@ -264,6 +264,7 @@ class RoomService(
             owner = UserBrief.from(owner),
             memberCount = roomMemberRepository.countByIdRoomId(room.id),
             maxMembers = room.maxMembers,
+            viewCount = viewCount,
             myRole = myRole,
             todayMission = if (myRole != null) appMissionService.getOrCreateTodayOrNull(room.id)?.let { TodayMissionBrief(it.id, it.content) } else null,
             createdAt = room.createdAt,

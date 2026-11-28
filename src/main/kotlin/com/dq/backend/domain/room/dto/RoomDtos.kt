@@ -64,6 +64,8 @@ data class RoomSummaryResponse(
     val memberCount: Long,
     val maxMembers: Int,
     val thumbnailUrl: String?,
+    /** 룸 상세가 열린 횟수. 기본 정렬 기준 */
+    val viewCount: Long,
     val isHot: Boolean,
     val joined: Boolean,
     // 4.2 내 룸 목록에서만 채워짐
@@ -87,6 +89,7 @@ data class RoomDetailResponse(
     val owner: UserBrief,
     val memberCount: Long,
     val maxMembers: Int,
+    val viewCount: Long,
     val myRole: RoomRole?,
     /** 오늘의 APP 미션 요약. 멤버에게만 채워진다. */
     val todayMission: TodayMissionBrief?,

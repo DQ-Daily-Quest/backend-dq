@@ -52,5 +52,9 @@ class Room(
     @Column(name = "decor_updated_by")
     var decorUpdatedBy: Long? = null
 
+    /** 상세 조회 수. 공개 룸 목록의 인기순 기준 (api.md 4.1). RoomRepository.incrementViewCount 로만 올린다. */
+    @Column(name = "view_count", nullable = false)
+    var viewCount: Long = 0
+
     fun isOwner(userId: Long) = ownerId == userId
 }
