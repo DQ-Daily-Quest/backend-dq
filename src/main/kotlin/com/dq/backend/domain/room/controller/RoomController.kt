@@ -3,6 +3,7 @@ package com.dq.backend.domain.room.controller
 import com.dq.backend.domain.room.dto.CreateRoomRequest
 import com.dq.backend.domain.room.dto.CreateRoomResponse
 import com.dq.backend.domain.room.dto.InviteCodeResponse
+import com.dq.backend.domain.room.dto.RoomViewResponse
 import com.dq.backend.domain.room.dto.JoinByInviteCodeRequest
 import com.dq.backend.domain.room.dto.RoomDetailResponse
 import com.dq.backend.domain.room.dto.RoomMemberResponse
@@ -61,6 +62,11 @@ class RoomController(private val roomService: RoomService) {
     @GetMapping("/{roomId}")
     fun detail(@CurrentUser userId: Long, @PathVariable roomId: Long): RoomDetailResponse =
         roomService.getDetail(userId, roomId)
+
+    @Operation(summary = "조회 기록: 조회수 +1 (비공개 룸은 멤버만)")
+    @PostMapping("/{roomId}/view")
+    fun recordView(@CurrentUser userId: Long, @PathVariable roomId: Long): RoomViewResponse =
+        roomService.recordView(userId, roomId)
 
     @Operation(summary = "룸 수정 (방장)")
     @PatchMapping("/{roomId}")

@@ -6,6 +6,7 @@ import com.dq.backend.domain.room.dto.InviteCodeResponse
 import com.dq.backend.domain.room.dto.RoomDetailResponse
 import com.dq.backend.domain.room.dto.RoomMemberResponse
 import com.dq.backend.domain.room.dto.RoomSummaryResponse
+import com.dq.backend.domain.room.dto.RoomViewResponse
 import com.dq.backend.domain.room.dto.UpdateRoomRequest
 import com.dq.backend.domain.mission.service.AppMissionService
 import com.dq.backend.domain.proof.repository.ProofRepository
@@ -75,14 +76,21 @@ class RoomService(
         }
     }
 
-    /** 4.4 룸 상세. 비공개 룸은 멤버만. 열 수 있었던 조회마다 조회수가 1 오른다. */
-    @Transactional
+    /** 4.4 룸 상세. 비공개 룸은 멤버만. 조회수는 올리지 않는다(권한 확인 등 여러 화면이 부르기 때문). */
     fun getDetail(userId: Long, roomId: Long): RoomDetailResponse {
         val room = getRoom(roomId)
         val membership = roomMemberRepository.findByIdRoomIdAndIdUserId(roomId, userId)
         if (!room.isPublic && membership == null) throw ForbiddenException()
+        return toDetail(room, membership?.role)
+    }
+
+    /** 4.14 조회 기록. 앱이 "방을 구경했다"고 알릴 때만 조회수가 1 오른다. 볼 수 있는 범위는 4.4와 같다. */
+    @Transactional
+    fun recordView(userId: Long, roomId: Long): RoomViewResponse {
+        val room = getRoom(roomId)
+        if (!room.isPublic && !roomMemberRepository.existsByIdRoomIdAndIdUserId(roomId, userId)) throw ForbiddenException()
         roomRepository.incrementViewCount(roomId)
-        return toDetail(room, membership?.role, viewCount = room.viewCount + 1)
+        return RoomViewResponse(roomId, room.viewCount + 1)
     }
 
     /** 4.10 멤버 목록 (멤버만) */
@@ -253,7 +261,7 @@ class RoomService(
         joined = joined,
     )
 
-    private fun toDetail(room: Room, myRole: RoomRole?, viewCount: Long = room.viewCount): RoomDetailResponse {
+    private fun toDetail(room: Room, myRole: RoomRole?): RoomDetailResponse {
         val owner = userRepository.findByIdOrNull(room.ownerId) ?: throw NotFoundException(ErrorCode.USER_NOT_FOUND)
         return RoomDetailResponse(
             roomId = room.id,
@@ -264,7 +272,7 @@ class RoomService(
             owner = UserBrief.from(owner),
             memberCount = roomMemberRepository.countByIdRoomId(room.id),
             maxMembers = room.maxMembers,
-            viewCount = viewCount,
+            viewCount = room.viewCount,
             myRole = myRole,
             todayMission = if (myRole != null) appMissionService.getOrCreateTodayOrNull(room.id)?.let { TodayMissionBrief(it.id, it.content) } else null,
             createdAt = room.createdAt,

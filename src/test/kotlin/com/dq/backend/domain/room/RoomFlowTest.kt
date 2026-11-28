@@ -142,13 +142,20 @@ class RoomFlowTest {
 
         // 멤버가 더 많은 Alpha 보다 많이 조회된 Beta 가 앞에 온다. 다른 테스트의 룸보다도 앞서도록 넉넉히 조회한다.
         val viewer = user("v")
-        repeat(30) { mockMvc.get("/api/v1/rooms/$seen") { header("Authorization", "Bearer $viewer") }.andExpect { status { isOk() } } }
-        mockMvc.get("/api/v1/rooms/$seen") { header("Authorization", "Bearer $viewer") }
-            .andExpect { status { isOk() }; jsonPath("$.viewCount") { value(31) } }
-        // 비멤버가 못 여는 비공개 룸 조회는 세지 않는다
-        mockMvc.get("/api/v1/rooms/$hidden") { header("Authorization", "Bearer $viewer") }.andExpect { status { isForbidden() } }
-        mockMvc.get("/api/v1/rooms/$hidden") { header("Authorization", "Bearer $owner") }
+        repeat(30) { mockMvc.post("/api/v1/rooms/$seen/view") { header("Authorization", "Bearer $viewer") }.andExpect { status { isOk() } } }
+        mockMvc.post("/api/v1/rooms/$seen/view") { header("Authorization", "Bearer $viewer") }
+            .andExpect { status { isOk() }; jsonPath("$.roomId") { value(seen) }; jsonPath("$.viewCount") { value(31) } }
+        // 상세 조회는 조회수를 올리지 않는다 (미션 화면의 방장 확인 등 여러 곳에서 부른다)
+        repeat(3) {
+            mockMvc.get("/api/v1/rooms/$seen") { header("Authorization", "Bearer $viewer") }
+                .andExpect { status { isOk() }; jsonPath("$.viewCount") { value(31) } }
+        }
+        // 비공개 룸: 비멤버는 조회 기록을 남길 수 없고, 멤버는 남길 수 있다
+        mockMvc.post("/api/v1/rooms/$hidden/view") { header("Authorization", "Bearer $viewer") }.andExpect { status { isForbidden() } }
+        mockMvc.post("/api/v1/rooms/$hidden/view") { header("Authorization", "Bearer $owner") }
             .andExpect { status { isOk() }; jsonPath("$.viewCount") { value(1) } }
+        mockMvc.post("/api/v1/rooms/999999999/view") { header("Authorization", "Bearer $viewer") }
+            .andExpect { status { isNotFound() }; jsonPath("$.code") { value("ROOM_NOT_FOUND") } }
 
         val body = mockMvc.get("/api/v1/rooms") { header("Authorization", "Bearer $viewer"); param("keyword", "a") }
             .andExpect { status { isOk() } }.andReturn().response.contentAsString

@@ -26,7 +26,7 @@ interface RoomRepository : JpaRepository<Room, Long> {
     @Query("select r from Room r where r.id = :id")
     fun findByIdForUpdate(id: Long): Room?
 
-    /** 상세 조회 1회 반영. 동시에 열어도 빠지지 않게 DB에서 더한다. */
+    /** 조회 기록 1회 반영 (api.md 4.14). 동시에 열어도 빠지지 않게 DB에서 더한다. */
     @Modifying
     @Query("update Room r set r.viewCount = r.viewCount + 1 where r.id = :id")
     fun incrementViewCount(id: Long): Int
