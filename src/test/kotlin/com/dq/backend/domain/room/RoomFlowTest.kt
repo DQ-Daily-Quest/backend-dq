@@ -133,27 +133,45 @@ class RoomFlowTest {
     }
 
     @Test
-    fun `공개 룸 목록은 멤버 수 순으로 정렬되고 상위 룸에 isHot이 붙으며 keyword로 검색된다`() {
+    fun `공개 룸 목록은 조회수 순으로 정렬되고 조회된 상위 룸에만 isHot이 붙으며 keyword로 검색된다`() {
         val owner = user("own")
         val big = createRoom(owner, "Alpha Crew", true).get("roomId").asLong()
-        createRoom(owner, "Beta Solo", true)
-        createRoom(owner, "Hidden", false)
+        val seen = createRoom(owner, "Beta Seen", true).get("roomId").asLong()
+        val hidden = createRoom(owner, "Hidden", false).get("roomId").asLong()
         repeat(2) { mockMvc.post("/api/v1/rooms/$big/join") { header("Authorization", "Bearer ${user("m")}") }.andExpect { status { isOk() } } }
 
+        // 멤버가 더 많은 Alpha 보다 많이 조회된 Beta 가 앞에 온다. 다른 테스트의 룸보다도 앞서도록 넉넉히 조회한다.
         val viewer = user("v")
+        repeat(30) { mockMvc.get("/api/v1/rooms/$seen") { header("Authorization", "Bearer $viewer") }.andExpect { status { isOk() } } }
+        mockMvc.get("/api/v1/rooms/$seen") { header("Authorization", "Bearer $viewer") }
+            .andExpect { status { isOk() }; jsonPath("$.viewCount") { value(31) } }
+        // 비멤버가 못 여는 비공개 룸 조회는 세지 않는다
+        mockMvc.get("/api/v1/rooms/$hidden") { header("Authorization", "Bearer $viewer") }.andExpect { status { isForbidden() } }
+        mockMvc.get("/api/v1/rooms/$hidden") { header("Authorization", "Bearer $owner") }
+            .andExpect { status { isOk() }; jsonPath("$.viewCount") { value(1) } }
+
         val body = mockMvc.get("/api/v1/rooms") { header("Authorization", "Bearer $viewer"); param("keyword", "a") }
             .andExpect { status { isOk() } }.andReturn().response.contentAsString
         val content = objectMapper.readTree(body).get("content")
-        assertEquals("Alpha Crew", content[0].get("name").asString())
-        assertEquals(3, content[0].get("memberCount").asInt())
+        assertEquals("Beta Seen", content[0].get("name").asString())
+        assertEquals(31, content[0].get("viewCount").asInt())
+        assertEquals(true, content[0].get("isHot").asBoolean())
         assertEquals(false, content[0].get("joined").asBoolean())
         content.forEach { assertEquals(true, it.get("isPublic").asBoolean()) }
+        val alpha = content.first { it.get("name").asString() == "Alpha Crew" }
+        assertEquals(3, alpha.get("memberCount").asInt())
+        assertEquals(0, alpha.get("viewCount").asInt())
+        assertEquals(false, alpha.get("isHot").asBoolean(), "조회수 0인 룸에는 isHot 이 붙지 않는다")
 
-        // isHot 은 전체 공개 룸 중 인기 점수 상위 3개에만 붙는다 (다른 테스트가 만든 룸 포함)
+        // 전체 목록: 조회수 내림차순이고 isHot 은 조회수가 있는 상위 3개까지만
         val all = objectMapper.readTree(
             mockMvc.get("/api/v1/rooms") { header("Authorization", "Bearer $viewer"); param("size", "100") }.andReturn().response.contentAsString,
         ).get("content")
-        all.forEachIndexed { i, r -> assertEquals(i < 3, r.get("isHot").asBoolean(), "index $i ${r.get("name")}") }
+        val counts: List<Long> = all.toList().map { it.get("viewCount").asLong() }
+        assertEquals(counts.sortedDescending(), counts)
+        all.forEachIndexed { i, r ->
+            assertEquals(i < 3 && r.get("viewCount").asLong() > 0, r.get("isHot").asBoolean(), "index $i ${r.get("name")}")
+        }
 
         mockMvc.get("/api/v1/rooms/mine") { header("Authorization", "Bearer $owner") }
             .andExpect { status { isOk() }; jsonPath("$.length()") { value(3) }; jsonPath("$[0].joined") { value(true) } }

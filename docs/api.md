@@ -1,6 +1,6 @@
 # Daily Quest API 명세서
 
-> 버전: v0.14 · 작성일: 2026-11-05 · 최종 수정: 2026-11-24 · 담당: 백엔드(임정원)
+> 버전: v0.15 · 작성일: 2026-11-05 · 최종 수정: 2026-11-28 · 담당: 백엔드(임정원)
 >
 > 기획 원본은 Manyfast 프로젝트 "Daily Quest (DQ)"의 기능명세서입니다. 이 문서는 그 결정을 API 계약으로 옮긴 것이며, 기획에서 아직 **미결정**인 수치는 12장에 모아 두고 본문에는 권장 기본값을 적었습니다 (표시: †).
 >
@@ -434,7 +434,7 @@ Authorization: Bearer {accessToken}
 
 ### 4.1 공개 룸 목록 `GET /rooms` 🔒
 
-쿼리: 페이지네이션 + `keyword`(이름 검색, 선택), `sort` 기본 `popularity,desc` (그 외 `memberCount,desc`, `createdAt,desc` 허용)
+쿼리: 페이지네이션 + `keyword`(이름 검색, 선택), `sort` 기본 `popularity,desc`(조회수순). 그 외 `createdAt,desc`(최신순) 허용
 
 응답 `200`
 
@@ -449,6 +449,7 @@ Authorization: Bearer {accessToken}
       "memberCount": 6,
       "maxMembers": 10,
       "thumbnailUrl": null,
+      "viewCount": 128,
       "isHot": true,
       "joined": false
     }
@@ -459,11 +460,11 @@ Authorization: Bearer {accessToken}
 
 `joined`: 요청자가 이미 멤버인지.
 
-**인기 점수 정렬 규칙 (서버 계산)**
+**인기순 정렬 규칙 (조회수)**
 
-- 인기 점수 = (최근 7일 인증 제출 수 × 2) + 멤버 수. 목록 조회 시 서버가 계산해 정렬합니다.
-- 기본 정렬은 인기 점수 내림차순, 동점이면 생성일 최신순입니다.
-- `isHot`: 인기 점수 상위 룸에 표시합니다. 기준(상위 3개 / 상위 10% / 10점 이상)은 미결정이며 기본안은 상위 3개입니다.
+- `viewCount`: 룸 상세(4.4)가 열린 횟수입니다. 상세를 열 때마다 1 오릅니다. 멤버·비멤버를 가리지 않고 같은 사람이 여러 번 열어도 매번 셉니다.
+- 기본 정렬은 `viewCount` 내림차순, 동점이면 생성일 최신순입니다.
+- `isHot`: 전체 공개 룸 중 `viewCount` 상위 3개에 표시합니다. 조회수가 0인 룸에는 붙지 않습니다.
 - 방 카테고리나 사용자 조회 기록 기반 추천은 MVP 범위 밖이며 후순위입니다.
 
 ### 4.2 내 룸 목록 `GET /rooms/mine` 🔒
@@ -523,6 +524,7 @@ Authorization: Bearer {accessToken}
   "owner": { "userId": 1, "nickname": "정원" },
   "memberCount": 3,
   "maxMembers": 10,
+  "viewCount": 129,
   "myRole": "OWNER",
   "todayMission": { "missionId": 10, "content": "오늘의 하늘 사진 찍기 ☁️" },
   "createdAt": "2026-11-05T09:30:00Z"
@@ -530,6 +532,8 @@ Authorization: Bearer {accessToken}
 ```
 
 `inviteCode`는 멤버에게만 노출됩니다. `myRole`: `OWNER` | `MEMBER` | `null`(비멤버)
+
+이 API를 호출할 때마다 해당 룸의 `viewCount`가 1 오르고, 응답에는 오른 뒤의 값이 담깁니다. 한 화면에서 여러 번 호출하면 그만큼 올라가니 룸에 들어갈 때 한 번만 호출해 주세요.
 
 에러: `ROOM_NOT_FOUND` (404), `FORBIDDEN` (403)
 
@@ -1200,7 +1204,7 @@ users ──< room_members >── rooms ──< missions ──< proofs ──<
 | users | id, email(uq, nullable), password_hash(nullable), nickname(uq), gender(nullable), coins, avatar_hair/eyes/skin/top/bottom/shoes/hat, streak_current, streak_longest, last_streak_date, fcm_token, deleted_at, created_at | 탈퇴 시 익명화 보존 |
 | refresh_tokens | id, user_id, token_hash, expires_at | 로그아웃 시 삭제 |
 | password_reset_codes | id, user_id, code_hash, expires_at, sent_at, attempts | uq (user_id), 코드 원문 미저장 |
-| rooms | id, name, description, is_public, invite_code(uq), owner_id, max_members, thumbnail_url, created_at | |
+| rooms | id, name, description, is_public, invite_code(uq), owner_id, max_members, thumbnail_url, view_count, created_at | |
 | room_members | room_id, user_id, role(OWNER/MEMBER), joined_at | PK (room_id, user_id) |
 | mission_templates | id, content, reward_coins, active | APP 미션 풀, 시드 데이터 |
 | missions | id, room_id, type(APP/MEMBER), template_id, content, reward_type(COIN), reward_coins, created_by, assignee_id, date, due_at, created_at | uq (room_id, date) where type=APP |
@@ -1241,7 +1245,7 @@ users ──< room_members >── rooms ──< missions ──< proofs ──<
 | 1 | 닉네임 길이 | 2~12자 | 2~20자 | 2.1, 3.2 |
 | 2 | 룸 이름·설명 길이 | 2~20자 · 100자 | 2~30자 · 200자 | 4.3 |
 | 3 | 룸 최대 인원 | 2~30명, 기본 10 | 2~50명, 기본 20 | 4.3 |
-| 4 | `isHot` 기준 | 인기 점수 상위 3개 | 상위 10% / 10점 이상 | 4.1 |
+| 4 | `isHot` 기준 | 조회수 상위 3개(조회수 0 제외) | 상위 10% | 4.1 |
 | 5 | maxMembers를 현재 인원보다 작게 수정 | 거부(409) | 기존 멤버 유지, 신규만 차단 | 4.5 |
 | 6 | 방장 나가기 | 위임 후 허용 | 삭제 후 허용 / 계속 차단 | 4.9 |
 | 7 | 룸 삭제 시 지급된 보상 | 보상 이력은 보존, 룸 데이터만 삭제 | 연쇄 삭제 | 4.6 |
@@ -1271,6 +1275,7 @@ users ──< room_members >── rooms ──< missions ──< proofs ──<
 
 | 버전 | 날짜 | 내용 |
 |---|---|---|
+| v0.15 | 2026-11-28 | 공개 룸 인기순을 조회수 기준으로 변경: 룸 목록·상세 응답에 `viewCount` 추가, 상세 조회마다 1 증가, 기본 정렬 `viewCount` 내림차순, `isHot` 은 조회수 상위 3개(0 제외). 기존 인기 점수(멤버 수 + 최근 7일 인증 수×2)는 폐지. `sort=memberCount` 는 문서에서 제외(구현된 적 없음) |
 | v0.14 | 2026-11-25 | 2차 점검 반영(데이터): 사용자·룸 행을 바뀐 컬럼만 갱신(프로필 수정이 동시에 지급된 코인을 덮어쓰던 문제), `/shop/items/batch` 는 중복 제거 후 100개 제한, 꾸미기 저장에서 생략한 항목 유지, 업로드 EXIF 방향 반영(썸네일·width/height)·투명 PNG 썸네일 흰 배경, 영상 10MB·스트림 저장 |
 | v0.13 | 2026-11-25 | 2차 점검 반영(동작): 투표는 방금 던진 표의 방향으로만 확정(멤버 감소로 기준이 줄었을 때 거절 표가 승인으로 확정되던 문제), 인증 조회·리액션 중복 요청 무해화, 미션 목록 정렬(마감·전체는 최근순), 거절·만료 인증만 있는 미션 수정·삭제 허용, 멤버 미션 마감 30일 상한, 룸 이름·미션 내용 공백 검사 |
 | v0.12 | 2026-11-25 | 2차 점검 반영(보안): 필터·시큐리티가 내는 401/403/429 에도 `timestamp` 포함, 클라이언트 `Forwarded` 헤더로 IP 제한을 우회하던 문제 수정, 가입 한도 300/10분, 비밀번호 재설정 계정별 시간당 한도(코드 5개·오답 10번), 재설정 성공 시 로그인 잠금 해제, 운영에서 `UPLOAD_TYPE=s3` 강제 |

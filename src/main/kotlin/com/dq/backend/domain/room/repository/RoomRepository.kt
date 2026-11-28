@@ -6,8 +6,8 @@ import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Lock
+import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
-import java.time.Instant
 
 /** 목록 조회용 프로젝션: 룸 + 멤버 수 */
 interface RoomWithCount {
@@ -26,26 +26,26 @@ interface RoomRepository : JpaRepository<Room, Long> {
     @Query("select r from Room r where r.id = :id")
     fun findByIdForUpdate(id: Long): Room?
 
-    /**
-     * 공개 룸 목록, 인기 점수 내림차순 (api.md 4.1).
-     * 인기 점수 = (최근 7일 인증 제출 수 × 2) + 멤버 수. since = now - 7일.
-     */
+    /** 상세 조회 1회 반영. 동시에 열어도 빠지지 않게 DB에서 더한다. */
+    @Modifying
+    @Query("update Room r set r.viewCount = r.viewCount + 1 where r.id = :id")
+    fun incrementViewCount(id: Long): Int
+
+    /** 공개 룸 목록, 조회수 내림차순 (api.md 4.1). 동점이면 최신 생성순. */
     @Query(
         value = """
-            select r as room, count(m) as memberCount,
-                   (count(m) + 2 * (select count(p) from Proof p join Mission mm on p.missionId = mm.id
-                                    where mm.roomId = r.id and p.createdAt >= :since)) as score
+            select r as room, count(m) as memberCount
             from Room r left join RoomMember m on m.id.roomId = r.id
             where r.isPublic = true and lower(r.name) like lower(concat('%', :keyword, '%'))
             group by r
-            order by score desc, r.createdAt desc
+            order by r.viewCount desc, r.createdAt desc
         """,
         countQuery = """
             select count(r) from Room r
             where r.isPublic = true and lower(r.name) like lower(concat('%', :keyword, '%'))
         """,
     )
-    fun findPublicByPopularity(keyword: String, since: Instant, pageable: Pageable): Page<RoomWithCount>
+    fun findPublicByViewCount(keyword: String, pageable: Pageable): Page<RoomWithCount>
 
     @Query(
         value = """
