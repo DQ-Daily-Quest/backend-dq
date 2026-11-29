@@ -41,6 +41,8 @@ data class DecorationsResponse(
     val roomId: Long,
     val background: DecorItemBrief?,
     val placements: List<PlacementResponse>,
+    /** 룸 대표 사진(꾸민 방 캡처). 없으면 null */
+    val thumbnailUrl: String?,
     val updatedAt: Instant?,
     val updatedBy: UserBrief?,
 )
@@ -58,11 +60,14 @@ data class PlacementRequest(
  * 키를 아예 보내지 않은 항목은 "그대로 둔다"는 뜻이다. (예전에는 placements 만 보내면 배경이 지워졌다)
  *  - backgroundItemId: 생략 = 유지, null = 배경 없음, 숫자 = 그 아이템으로
  *  - placements: 생략 또는 null = 유지, [] = 전부 치움, 목록 = 그 목록으로 교체
+ *  - thumbnailUrl: 생략 = 유지, null = 사진 없음, 문자열 = 그 사진으로 (바뀌면 옛 파일은 지운다)
  */
 data class SaveDecorationsRequest(
     @field:Schema(type = "integer", format = "int64", nullable = true)
     val backgroundItemId: Optional<Long>? = null,
     @field:Valid val placements: List<PlacementRequest>? = null,
+    @field:Schema(type = "string", nullable = true)
+    val thumbnailUrl: Optional<String>? = null,
 )
 
 /** 8.3 배치 가능한 가구: 룸 멤버 보유 가구와 보유자 수, 현재 배치 수 */

@@ -34,6 +34,14 @@ class LocalStorageService(private val props: UploadProperties) : StorageService 
         Files.copy(input, target, StandardCopyOption.REPLACE_EXISTING)
         return "${props.baseUrl.trimEnd('/')}/$key"
     }
+
+    override fun keyOf(url: String): String? = keyUnder(props.baseUrl, url)
+
+    override fun delete(key: String) {
+        val target = root.resolve(key).normalize()
+        require(target.startsWith(root)) { "잘못된 저장 경로" }
+        Files.deleteIfExists(target)
+    }
 }
 
 @Configuration
