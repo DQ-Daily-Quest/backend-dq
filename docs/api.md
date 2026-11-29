@@ -1,6 +1,6 @@
 # Daily Quest API 명세서
 
-> 버전: v0.16 · 작성일: 2026-11-05 · 최종 수정: 2026-11-28 · 담당: 백엔드(임정원)
+> 버전: v0.17 · 작성일: 2026-11-05 · 최종 수정: 2026-11-29 · 담당: 백엔드(임정원)
 >
 > 기획 원본은 Manyfast 프로젝트 "Daily Quest (DQ)"의 기능명세서입니다. 이 문서는 그 결정을 API 계약으로 옮긴 것이며, 기획에서 아직 **미결정**인 수치는 12장에 모아 두고 본문에는 권장 기본값을 적었습니다 (표시: †).
 >
@@ -461,6 +461,8 @@ Authorization: Bearer {accessToken}
 
 `joined`: 요청자가 이미 멤버인지.
 
+`thumbnailUrl`(v0.17): 룸 대표 사진. 멤버가 꾸미기를 저장할 때 함께 보낸 방 캡처입니다(8.2). 아직 없는 룸은 `null` 이니 앱의 기본 그림을 보여 주세요.
+
 **인기순 정렬 규칙 (조회수)**
 
 - `viewCount`: 조회 기록 API(4.14)가 호출된 횟수입니다. 룸 상세(4.4)나 목록 조회로는 오르지 않습니다.
@@ -525,6 +527,7 @@ Authorization: Bearer {accessToken}
   "owner": { "userId": 1, "nickname": "정원" },
   "memberCount": 3,
   "maxMembers": 10,
+  "thumbnailUrl": null,
   "viewCount": 129,
   "myRole": "OWNER",
   "todayMission": { "missionId": 10, "content": "오늘의 하늘 사진 찍기 ☁️" },
@@ -1100,10 +1103,13 @@ Authorization: Bearer {accessToken}
       "rotation": 90
     }
   ],
+  "thumbnailUrl": "https://dq-uploads-prod.s3.ap-northeast-2.amazonaws.com/rooms/2026/11/29/uuid.png",
   "updatedAt": "2026-11-05T11:00:00Z",
   "updatedBy": { "userId": 1, "nickname": "정원" }
 }
 ```
+
+`thumbnailUrl`(v0.17): 룸 대표 사진. 없으면 `null`.
 
 `item.thumbnailUrl`(v0.7): 가구 고르기 목록에 쓸 썸네일. 방에 그릴 때는 `imageUrl`을 씁니다. `item.code`(v0.6): 에셋 ID. 8.3의 `item`에도 같은 필드가 있습니다. `background`가 `null`이면 배경을 고르지 않은 룸입니다.
 
@@ -1116,7 +1122,8 @@ Authorization: Bearer {accessToken}
   "backgroundItemId": 138,
   "placements": [
     { "itemId": 142, "x": 0.4375, "y": 0.1875, "z": 2, "rotation": 90 }
-  ]
+  ],
+  "thumbnailUrl": "https://dq-uploads-prod.s3.ap-northeast-2.amazonaws.com/rooms/2026/11/29/uuid.png"
 }
 ```
 
@@ -1128,6 +1135,21 @@ Authorization: Bearer {accessToken}
 |---|---|---|---|
 | `backgroundItemId` | 배경 유지 | 배경 없음 | 그 아이템으로 변경 |
 | `placements` | 배치 유지 | 배치 유지 | 그 목록으로 **전체 교체** (`[]` 이면 전부 치움) |
+| `thumbnailUrl` | 사진 유지 | 사진 없음 | 그 사진으로 변경 |
+
+**룸 대표 사진 `thumbnailUrl`(v0.17)**
+
+공개 룸 목록 카드에 보여 줄 방 사진입니다. 서버는 방을 그리지 못하므로 앱이 찍어서 보냅니다.
+
+1. 저장 직전에 꾸민 방 화면을 이미지로 캡처합니다(가로 800px 이하 권장).
+2. `POST /uploads` 에 `purpose=ROOM_THUMBNAIL` 로 올립니다(6.1).
+3. 응답의 `url` 또는 `thumbnailUrl`(서버가 만든 400px JPG) 중 하나를 이 필드에 담아 저장합니다.
+4. 4.1·4.2 목록, 4.4 상세, 8.1 의 `thumbnailUrl` 에 그 주소가 나옵니다.
+
+- 받는 주소는 2번으로 올린 파일뿐입니다. 외부 주소, 인증 사진, 다른 룸이 쓰는 사진은 `VALIDATION_ERROR`(400)입니다.
+- 사진이 바뀌거나 `null` 이 되면 옛 파일은 서버가 지웁니다(원본과 400px 썸네일 모두). 룸이 삭제될 때도 지웁니다. 같은 주소를 다시 보내면 아무 일도 없습니다.
+- 서버 썸네일은 투명한 부분이 흰색으로 채워집니다. 투명을 살리려면 `url` 을 쓰고, 그렇지 않으면 캡처할 때 배경색을 깔아 주세요.
+- 업로드만 하고 저장하지 않은 파일은 지워지지 않으니, 저장을 누를 때만 올려 주세요.
 
 `z`: 0~100 정수, 기본 0. `rotation`: 0~359 정수, 기본 0. 두 값은 `null` 로 보내지 말고 생략하세요.
 
@@ -1292,6 +1314,7 @@ users ──< room_members >── rooms ──< missions ──< proofs ──<
 
 | 버전 | 날짜 | 내용 |
 |---|---|---|
+| v0.17 | 2026-11-29 | 룸 대표 사진: 꾸미기 저장(8.2)에 `thumbnailUrl` 추가(생략=유지, null=없음). `POST /uploads`(purpose=ROOM_THUMBNAIL)로 올린 주소만 허용. 사진이 바뀌거나 룸이 삭제되면 옛 파일 삭제. 4.4 상세와 8.1 응답에 `thumbnailUrl` 추가(4.1·4.2 목록에는 원래 있었고 이제 값이 채워짐) |
 | v0.16 | 2026-11-28 | 조회수 집계 방식 변경: 룸 상세(4.4)는 더 이상 `viewCount` 를 올리지 않음. 조회 기록 API `POST /rooms/{roomId}/view`(4.14) 신설, 이 호출로만 +1. 정렬·`isHot` 규칙은 v0.15 와 같음 |
 | v0.15 | 2026-11-28 | 공개 룸 인기순을 조회수 기준으로 변경: 룸 목록·상세 응답에 `viewCount` 추가, 상세 조회마다 1 증가, 기본 정렬 `viewCount` 내림차순, `isHot` 은 조회수 상위 3개(0 제외). 기존 인기 점수(멤버 수 + 최근 7일 인증 수×2)는 폐지. `sort=memberCount` 는 문서에서 제외(구현된 적 없음) |
 | v0.14 | 2026-11-25 | 2차 점검 반영(데이터): 사용자·룸 행을 바뀐 컬럼만 갱신(프로필 수정이 동시에 지급된 코인을 덮어쓰던 문제), `/shop/items/batch` 는 중복 제거 후 100개 제한, 꾸미기 저장에서 생략한 항목 유지, 업로드 EXIF 방향 반영(썸네일·width/height)·투명 PNG 썸네일 흰 배경, 영상 10MB·스트림 저장 |

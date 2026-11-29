@@ -9,14 +9,21 @@ import com.dq.backend.domain.reward.repository.ItemRepository
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
+import org.springframework.http.HttpMethod
 import org.springframework.http.MediaType
+import org.springframework.mock.web.MockMultipartFile
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.delete
 import org.springframework.test.web.servlet.get
+import org.springframework.test.web.servlet.multipart
 import org.springframework.test.web.servlet.post
 import org.springframework.test.web.servlet.put
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicInteger
+import javax.imageio.ImageIO
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -205,5 +212,68 @@ class DecorFlowTest {
             .andExpect { status { isOk() }; jsonPath("$.background") { value(null) }; jsonPath("$.placements.length()") { value(0) } }
         // 잘못된 배경은 여전히 거절
         put("""{"backgroundItemId":$rug}""").andExpect { status { isBadRequest() } }
+    }
+
+    private fun uploadImage(token: String, purpose: String): JsonNode {
+        val png = ByteArrayOutputStream().also { ImageIO.write(BufferedImage(640, 480, BufferedImage.TYPE_INT_ARGB), "png", it) }.toByteArray()
+        return parse(
+            mockMvc.multipart(HttpMethod.POST, "/api/v1/uploads") {
+                file(MockMultipartFile("file", "room.png", "image/png", png))
+                param("purpose", purpose)
+                header("Authorization", "Bearer $token")
+            }.andExpect { status { isCreated() } }.andReturn().response.contentAsString,
+        )
+    }
+
+    private fun served(url: String) = mockMvc.get(url.substringAfter("http://localhost:8080")).andReturn().response.status
+
+    @Test
+    fun `꾸미기 저장에 방 사진을 함께 보내면 목록에 나오고 바꾸면 옛 파일이 지워진다`() {
+        val owner = user("thumb")
+        val roomId = room(owner)
+        fun put(body: String) = mockMvc.put("/api/v1/rooms/$roomId/decorations") { header("Authorization", "Bearer $owner"); contentType = json; content = body }
+        fun listed(): JsonNode = parse(mockMvc.get("/api/v1/rooms/mine") { header("Authorization", "Bearer $owner") }.andReturn().response.contentAsString)
+            .first { it.get("roomId").asLong() == roomId }
+
+        val first = uploadImage(owner, "ROOM_THUMBNAIL")
+        val firstUrl = first.get("url").asString(); val firstThumb = first.get("thumbnailUrl").asString()
+        assertEquals(true, firstUrl.contains("/files/rooms/"))
+        put("""{"thumbnailUrl":"$firstUrl"}""").andExpect { status { isOk() }; jsonPath("$.thumbnailUrl") { value(firstUrl) } }
+        assertEquals(firstUrl, listed().get("thumbnailUrl").asString())
+        mockMvc.get("/api/v1/rooms/$roomId") { header("Authorization", "Bearer $owner") }
+            .andExpect { status { isOk() }; jsonPath("$.thumbnailUrl") { value(firstUrl) } }
+
+        // 보내지 않으면 그대로, 같은 주소를 다시 보내도 파일은 남는다
+        put("""{}""").andExpect { status { isOk() }; jsonPath("$.thumbnailUrl") { value(firstUrl) } }
+        put("""{"thumbnailUrl":"$firstUrl"}""").andExpect { status { isOk() } }
+        assertEquals(200, served(firstUrl)); assertEquals(200, served(firstThumb))
+
+        // 새 사진으로 바꾸면 옛 원본과 옛 썸네일이 함께 지워진다. 서버가 만든 썸네일 주소를 보내도 된다.
+        val second = uploadImage(owner, "ROOM_THUMBNAIL")
+        val secondUrl = second.get("url").asString(); val secondThumb = second.get("thumbnailUrl").asString()
+        put("""{"thumbnailUrl":"$secondThumb"}""").andExpect { status { isOk() }; jsonPath("$.thumbnailUrl") { value(secondThumb) } }
+        assertEquals(404, served(firstUrl)); assertEquals(404, served(firstThumb))
+        assertEquals(200, served(secondUrl)); assertEquals(200, served(secondThumb))
+
+        // 받지 않는 주소: 외부 주소, 인증 사진 폴더, 다른 룸이 쓰는 사진. 거절되면 기존 사진과 파일은 그대로다.
+        val proof = uploadImage(owner, "PROOF").get("url").asString()
+        val other = user("thumbo"); val otherRoom = room(other)
+        val otherUrl = uploadImage(other, "ROOM_THUMBNAIL").get("url").asString()
+        mockMvc.put("/api/v1/rooms/$otherRoom/decorations") { header("Authorization", "Bearer $other"); contentType = json; content = """{"thumbnailUrl":"$otherUrl"}""" }
+            .andExpect { status { isOk() } }
+        listOf("https://evil.example.com/a.png", proof, otherUrl, "http://localhost:8080/files/rooms/../proofs/x.png").forEach { bad ->
+            put("""{"thumbnailUrl":"$bad"}""").andExpect { status { isBadRequest() }; jsonPath("$.code") { value("VALIDATION_ERROR") } }
+        }
+        assertEquals(secondThumb, listed().get("thumbnailUrl").asString())
+        assertEquals(200, served(secondThumb)); assertEquals(200, served(otherUrl)); assertEquals(200, served(proof))
+
+        // null 이면 사진을 없애고 파일도 지운다
+        put("""{"thumbnailUrl":null}""").andExpect { status { isOk() }; jsonPath("$.thumbnailUrl") { value(null) } }
+        assertEquals(true, listed().get("thumbnailUrl").isNull)
+        assertEquals(404, served(secondUrl)); assertEquals(404, served(secondThumb))
+
+        // 룸을 삭제하면 그 룸의 사진도 지워진다
+        mockMvc.delete("/api/v1/rooms/$otherRoom") { header("Authorization", "Bearer $other") }.andExpect { status { isNoContent() } }
+        assertEquals(404, served(otherUrl))
     }
 }

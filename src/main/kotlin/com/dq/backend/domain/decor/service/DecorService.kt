@@ -16,6 +16,7 @@ import com.dq.backend.domain.room.dto.UserBrief
 import com.dq.backend.domain.room.entity.Room
 import com.dq.backend.domain.room.repository.RoomMemberRepository
 import com.dq.backend.domain.room.repository.RoomRepository
+import com.dq.backend.domain.room.service.RoomThumbnailService
 import com.dq.backend.domain.user.repository.UserRepository
 import com.dq.backend.global.error.BusinessException
 import com.dq.backend.global.error.ErrorCode
@@ -35,6 +36,7 @@ class DecorService(
     private val itemRepository: ItemRepository,
     private val userItemRepository: UserItemRepository,
     private val userRepository: UserRepository,
+    private val roomThumbnailService: RoomThumbnailService,
 ) {
     companion object {
         val BACKGROUND_CATEGORIES = setOf(ItemCategory.WALL, ItemCategory.FLOOR)
@@ -82,6 +84,15 @@ class DecorService(
             decorationRepository.deleteAllByRoomId(roomId)
             decorationRepository.saveAll(rows)
         }
+        // 대표 사진: 키를 보내지 않았으면 그대로 둔다. 바뀌면 옛 파일을 지운다(저장이 확정된 뒤).
+        request.thumbnailUrl?.let { requested ->
+            val next = requested.map { it.trim() }.filter { it.isNotEmpty() }.map { roomThumbnailService.validate(it, roomId) }.orElse(null)
+            val previous = room.thumbnailUrl
+            if (next != previous) {
+                room.thumbnailUrl = next
+                roomThumbnailService.deleteAfterCommit(previous)
+            }
+        }
         room.decorUpdatedAt = Instant.now()
         room.decorUpdatedBy = userId
         return toResponse(room)
@@ -126,6 +137,7 @@ class DecorService(
             roomId = room.id,
             background = room.backgroundItemId?.let { items[it] }?.let { DecorItemBrief.from(it) },
             placements = rows.mapNotNull { d -> items[d.itemId]?.let { PlacementResponse.from(d, it) } },
+            thumbnailUrl = room.thumbnailUrl,
             updatedAt = room.decorUpdatedAt,
             updatedBy = room.decorUpdatedBy?.let { userRepository.findByIdOrNull(it) }?.let { UserBrief.from(it) },
         )

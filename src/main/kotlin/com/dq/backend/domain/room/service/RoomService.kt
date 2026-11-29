@@ -39,6 +39,7 @@ class RoomService(
     private val inviteCodeGenerator: InviteCodeGenerator,
     private val appMissionService: AppMissionService,
     private val proofRepository: ProofRepository,
+    private val roomThumbnailService: RoomThumbnailService,
 ) {
     companion object {
         /** isHot: 조회수 상위 N개 (api.md 12장 #4 기본안). 조회수 0인 룸에는 붙이지 않는다. */
@@ -148,6 +149,7 @@ class RoomService(
         requireOwner(room, userId)
         roomMemberRepository.deleteAllByRoomId(roomId)
         roomRepository.delete(room)
+        roomThumbnailService.deleteAfterCommit(room.thumbnailUrl)
     }
 
     /** 4.11 초대코드 재발급 (방장, 비공개 룸만). 기존 코드는 즉시 무효. */
@@ -189,7 +191,10 @@ class RoomService(
         val count = roomMemberRepository.countByIdRoomId(roomId)
         if (membership.role == RoomRole.OWNER && count > 1) throw BusinessException(ErrorCode.OWNER_CANNOT_LEAVE)
         roomMemberRepository.delete(membership)
-        if (count <= 1) roomRepository.delete(room)
+        if (count <= 1) {
+            roomRepository.delete(room)
+            roomThumbnailService.deleteAfterCommit(room.thumbnailUrl)
+        }
     }
 
     /** 4.12 멤버 내보내기 (방장) */
@@ -272,6 +277,7 @@ class RoomService(
             owner = UserBrief.from(owner),
             memberCount = roomMemberRepository.countByIdRoomId(room.id),
             maxMembers = room.maxMembers,
+            thumbnailUrl = room.thumbnailUrl,
             viewCount = room.viewCount,
             myRole = myRole,
             todayMission = if (myRole != null) appMissionService.getOrCreateTodayOrNull(room.id)?.let { TodayMissionBrief(it.id, it.content) } else null,

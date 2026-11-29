@@ -8,6 +8,7 @@ import org.springframework.stereotype.Service
 import software.amazon.awssdk.core.sync.RequestBody
 import software.amazon.awssdk.regions.Region
 import software.amazon.awssdk.services.s3.S3Client
+import software.amazon.awssdk.services.s3.model.DeleteObjectRequest
 import software.amazon.awssdk.services.s3.model.PutObjectRequest
 
 /**
@@ -38,6 +39,20 @@ class S3StorageService(private val props: UploadProperties, private val s3: S3Cl
             .build()
         s3.putObject(request, body)
         return "${props.baseUrl.trimEnd('/')}/$objectKey"
+    }
+
+    override fun keyOf(url: String): String? {
+        val objectKey = keyUnder(props.baseUrl, url) ?: return null
+        val prefix = props.s3.prefix.trim('/')
+        return when {
+            prefix.isEmpty() -> objectKey
+            objectKey.startsWith("$prefix/") -> objectKey.removePrefix("$prefix/")
+            else -> null
+        }
+    }
+
+    override fun delete(key: String) {
+        s3.deleteObject(DeleteObjectRequest.builder().bucket(props.s3.bucket).key(objectKey(key)).build())
     }
 
     private fun objectKey(key: String): String {

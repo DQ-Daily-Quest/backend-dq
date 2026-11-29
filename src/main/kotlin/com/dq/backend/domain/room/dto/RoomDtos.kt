@@ -92,6 +92,8 @@ data class RoomDetailResponse(
     val owner: UserBrief,
     val memberCount: Long,
     val maxMembers: Int,
+    /** 룸 대표 사진(꾸민 방 캡처). 없으면 null */
+    val thumbnailUrl: String?,
     val viewCount: Long,
     val myRole: RoomRole?,
     /** 오늘의 APP 미션 요약. 멤버에게만 채워진다. */
