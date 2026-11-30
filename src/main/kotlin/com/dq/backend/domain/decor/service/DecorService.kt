@@ -42,10 +42,10 @@ class DecorService(
         val BACKGROUND_CATEGORIES = setOf(ItemCategory.WALL, ItemCategory.FLOOR)
     }
 
-    /** 8.1 배치 목록 (멤버) */
+    /** 8.1 배치 목록. 공개 룸은 누구나(둘러보기), 비공개 룸은 멤버만. 룸 상세(4.4)와 같은 규칙 */
     fun get(userId: Long, roomId: Long): DecorationsResponse {
         val room = getRoom(roomId)
-        requireMember(roomId, userId)
+        if (!room.isPublic) requireMember(roomId, userId)
         return toResponse(room)
     }
 
