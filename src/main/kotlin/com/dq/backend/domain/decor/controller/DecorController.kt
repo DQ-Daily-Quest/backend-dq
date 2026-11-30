@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.RestController
 @RequestMapping("/api/v1/rooms/{roomId}/decorations")
 class DecorController(private val decorService: DecorService) {
 
-    @Operation(summary = "배치 목록 (배경 + 가구, z 오름차순)")
+    @Operation(summary = "배치 목록 (배경 + 가구, z 오름차순). 공개 룸은 누구나, 비공개 룸은 멤버만")
     @GetMapping
     fun get(@CurrentUser userId: Long, @PathVariable roomId: Long): DecorationsResponse = decorService.get(userId, roomId)
 

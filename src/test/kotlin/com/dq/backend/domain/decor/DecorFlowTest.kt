@@ -16,6 +16,7 @@ import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.delete
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.multipart
+import org.springframework.test.web.servlet.patch
 import org.springframework.test.web.servlet.post
 import org.springframework.test.web.servlet.put
 import tools.jackson.databind.JsonNode
@@ -134,7 +135,11 @@ class DecorFlowTest {
         // 조회는 멤버 누구나 같은 결과, 비멤버 403
         mockMvc.get("/api/v1/rooms/$roomId/decorations") { header("Authorization", "Bearer $owner") }
             .andExpect { status { isOk() }; jsonPath("$.background.itemId") { value(wall) } }
-        mockMvc.get("/api/v1/rooms/$roomId/decorations") { header("Authorization", "Bearer ${user("x")}") }.andExpect { status { isForbidden() } }
+        // 비멤버: 공개 룸이라 조회는 되지만 저장은 안 된다
+        val outsider = user("x")
+        mockMvc.get("/api/v1/rooms/$roomId/decorations") { header("Authorization", "Bearer $outsider") }.andExpect { status { isOk() } }
+        mockMvc.put("/api/v1/rooms/$roomId/decorations") { header("Authorization", "Bearer $outsider"); contentType = json; content = """{"placements":[]}""" }
+            .andExpect { status { isForbidden() } }
 
         // 배치 가능 목록: 의자(보유 1, 배치 0), 벽지(보유 1)
         val avail = parse(mockMvc.get("/api/v1/rooms/$roomId/decorations/available") { header("Authorization", "Bearer $owner") }.andExpect { status { isOk() } }.andReturn().response.contentAsString)
@@ -212,6 +217,54 @@ class DecorFlowTest {
             .andExpect { status { isOk() }; jsonPath("$.background") { value(null) }; jsonPath("$.placements.length()") { value(0) } }
         // 잘못된 배경은 여전히 거절
         put("""{"backgroundItemId":$rug}""").andExpect { status { isBadRequest() } }
+    }
+
+    @Test
+    fun `공개 룸의 꾸미기는 비멤버도 볼 수 있지만 저장과 가구 목록은 멤버만 되고 비공개 룸은 멤버만 본다`() {
+        val owner = user("pub"); val visitor = user("vis")
+        val roomId = room(owner)
+        val floor = itemId("기본 방"); val rug = itemId("테스트 러그")
+        buy(owner, "테스트 러그")
+        mockMvc.put("/api/v1/rooms/$roomId/decorations") {
+            header("Authorization", "Bearer $owner"); contentType = json
+            content = """{"backgroundItemId":$floor,"placements":[{"itemId":$rug,"x":0.5,"y":0.25,"rotation":90}]}"""
+        }.andExpect { status { isOk() } }
+
+        // 공개 룸: 비멤버도 실제 배경과 배치를 본다. 멤버가 보는 것과 같다.
+        val seenByVisitor = mockMvc.get("/api/v1/rooms/$roomId/decorations") { header("Authorization", "Bearer $visitor") }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.background.itemId") { value(floor) }
+                jsonPath("$.placements.length()") { value(1) }
+                jsonPath("$.placements[0].item.itemId") { value(rug) }
+                jsonPath("$.placements[0].rotation") { value(90) }
+            }.andReturn().response.contentAsString
+        val seenByOwner = mockMvc.get("/api/v1/rooms/$roomId/decorations") { header("Authorization", "Bearer $owner") }
+            .andExpect { status { isOk() } }.andReturn().response.contentAsString
+        assertEquals(parse(seenByOwner), parse(seenByVisitor))
+
+        // 열린 것은 조회뿐이다: 비멤버의 저장과 배치 가능한 가구 목록은 그대로 403, 로그인 없이는 401
+        mockMvc.put("/api/v1/rooms/$roomId/decorations") { header("Authorization", "Bearer $visitor"); contentType = json; content = """{"placements":[]}""" }
+            .andExpect { status { isForbidden() } }
+        mockMvc.get("/api/v1/rooms/$roomId/decorations/available") { header("Authorization", "Bearer $visitor") }.andExpect { status { isForbidden() } }
+        mockMvc.get("/api/v1/rooms/$roomId/decorations").andExpect { status { isUnauthorized() } }
+        mockMvc.get("/api/v1/rooms/$roomId/decorations") { header("Authorization", "Bearer $owner") }
+            .andExpect { status { isOk() }; jsonPath("$.placements.length()") { value(1) } }
+
+        // 비공개 룸: 비멤버는 403, 멤버는 200
+        val privateRoom = parse(
+            mockMvc.post("/api/v1/rooms") { header("Authorization", "Bearer $owner"); contentType = json; content = """{"name":"Secret Decor","isPublic":false}""" }
+                .andExpect { status { isCreated() } }.andReturn().response.contentAsString,
+        ).get("roomId").asLong()
+        mockMvc.get("/api/v1/rooms/$privateRoom/decorations") { header("Authorization", "Bearer $visitor") }
+            .andExpect { status { isForbidden() }; jsonPath("$.code") { value("FORBIDDEN") } }
+        mockMvc.get("/api/v1/rooms/$privateRoom/decorations") { header("Authorization", "Bearer $owner") }.andExpect { status { isOk() } }
+
+        // 공개 룸을 비공개로 바꾸면 비멤버는 다시 못 본다. 없는 룸은 404
+        mockMvc.patch("/api/v1/rooms/$roomId") { header("Authorization", "Bearer $owner"); contentType = json; content = """{"isPublic":false}""" }
+            .andExpect { status { isOk() } }
+        mockMvc.get("/api/v1/rooms/$roomId/decorations") { header("Authorization", "Bearer $visitor") }.andExpect { status { isForbidden() } }
+        mockMvc.get("/api/v1/rooms/999999999/decorations") { header("Authorization", "Bearer $visitor") }.andExpect { status { isNotFound() } }
     }
 
     private fun uploadImage(token: String, purpose: String): JsonNode {
