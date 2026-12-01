@@ -69,14 +69,17 @@ data class UserPublicResponse(
     val gender: Gender?,
     val avatar: AvatarDto,
     val stats: UserStats,
+    /** 개인 방 대표 사진(8.5). 없으면 null */
+    val roomThumbnailUrl: String?,
 ) {
     companion object {
-        fun from(user: User, stats: UserStats) = UserPublicResponse(
+        fun from(user: User, stats: UserStats, roomThumbnailUrl: String?) = UserPublicResponse(
             userId = user.id,
             nickname = user.nickname,
             gender = user.gender,
             avatar = AvatarDto.from(user.avatar),
             stats = stats,
+            roomThumbnailUrl = roomThumbnailUrl,
         )
     }
 }

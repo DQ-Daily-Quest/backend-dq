@@ -1,5 +1,6 @@
 package com.dq.backend.domain.user.service
 
+import com.dq.backend.domain.decor.service.UserDecorService
 import com.dq.backend.domain.auth.repository.UserAuthProviderRepository
 import com.dq.backend.domain.auth.service.RefreshTokenService
 import com.dq.backend.domain.room.repository.RoomRepository
@@ -50,6 +51,7 @@ class UserService(
     private val roomRepository: RoomRepository,
     private val authProviderRepository: UserAuthProviderRepository,
     private val defaultItemService: DefaultItemService,
+    private val userDecorService: UserDecorService,
 ) {
 
     fun getUser(userId: Long): User =
@@ -62,7 +64,7 @@ class UserService(
 
     fun getPublicProfile(userId: Long): UserPublicResponse {
         val user = getUser(userId)
-        return UserPublicResponse.from(user, statsOf(user))
+        return UserPublicResponse.from(user, statsOf(user), userDecorService.thumbnailUrlOf(userId))
     }
 
     @Transactional
@@ -161,6 +163,7 @@ class UserService(
         if (roomRepository.existsByOwnerId(userId)) throw BusinessException(ErrorCode.OWNER_MUST_TRANSFER)
 
         roomMemberRepository.deleteAllByUserId(userId)
+        userDecorService.removeAll(userId) // 개인 방과 방 사진
         refreshTokenService.revokeAll(userId)
         authProviderRepository.deleteAllByUserId(userId)
         user.email = null
