@@ -2,6 +2,7 @@ package com.dq.backend.domain.proof.service
 
 import com.dq.backend.domain.mission.entity.Mission
 import com.dq.backend.domain.mission.repository.MissionRepository
+import com.dq.backend.domain.moderation.repository.UserBlockRepository
 import com.dq.backend.domain.notification.entity.NotificationType
 import com.dq.backend.domain.notification.service.NotificationService
 import com.dq.backend.domain.proof.dto.ApprovalResponse
@@ -61,6 +62,7 @@ class ProofService(
     private val userRepository: UserRepository,
     private val rewardService: RewardService,
     private val notificationService: NotificationService,
+    private val blockRepository: UserBlockRepository,
 ) {
     companion object {
         /** 허용 이모지 (api.md 6.5, 12장 #21 기본안) */
@@ -112,8 +114,10 @@ class ProofService(
             // 9장: 인증 제출 → 승인자에게 (MEMBER 미션은 생성자, APP 미션은 제출자 제외 룸 전체)
             val approvers = if (mission.isMember()) listOfNotNull(mission.createdBy)
             else roomMemberRepository.findAllByIdRoomIdOrderByJoinedAtAsc(mission.roomId).map { it.id.userId }.filter { it != userId }
+            // 제출자를 차단한 사람에게는 알리지 않는다 (승인 대기 목록에서도 빠진다, api.md 13.2)
+            val blockers = blockRepository.findBlockerIdsAmong(userId, approvers)
             val submitter = userRepository.findByIdOrNull(userId)?.nickname ?: "멤버"
-            notificationService.notify(approvers, NotificationType.PROOF_SUBMITTED, "${submitter}님의 인증을 확인해 주세요", mission.content,
+            notificationService.notify(approvers - blockers, NotificationType.PROOF_SUBMITTED, "${submitter}님의 인증을 확인해 주세요", mission.content,
                 NotificationService.Refs(roomId = mission.roomId, missionId = mission.id, proofId = proof.id))
         }
         return toResponse(proof, userId)
@@ -211,7 +215,7 @@ class ProofService(
     fun feed(userId: Long, roomId: Long, since: Instant?, page: Int, size: Int): PageResponse<FeedItemResponse> {
         requireMember(roomId, userId)
         val from = since ?: Instant.now().minus(DEFAULT_FEED_WINDOW)
-        val result = proofRepository.findFeed(roomId, from, PageRequest.of(page.coerceAtLeast(0), size.coerceIn(1, MAX_PAGE_SIZE)))
+        val result = proofRepository.findFeed(roomId, userId, from, PageRequest.of(page.coerceAtLeast(0), size.coerceIn(1, MAX_PAGE_SIZE)))
         return PageResponse(toFeedItems(result.content, userId), result.number, result.size, result.totalElements, result.totalPages)
     }
 

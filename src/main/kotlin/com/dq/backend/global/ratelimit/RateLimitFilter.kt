@@ -39,6 +39,8 @@ class RateLimitFilter(
         Rule("signup", "/api/v1/auth/signup", 300, 600),
         Rule("password-reset", "/api/v1/auth/password-reset/**", 120, 600),
         Rule("upload", "/api/v1/uploads", 120, 60),
+        // 신고마다 운영자에게 메일이 나가므로 쏟아붓지 못하게 한다
+        Rule("report", "/api/v1/reports", 60, 600),
     )
 
     override fun shouldNotFilter(request: HttpServletRequest): Boolean = !enabled || request.method != "POST"

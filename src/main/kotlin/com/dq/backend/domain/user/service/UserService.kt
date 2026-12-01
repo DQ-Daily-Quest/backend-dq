@@ -1,6 +1,7 @@
 package com.dq.backend.domain.user.service
 
 import com.dq.backend.domain.decor.service.UserDecorService
+import com.dq.backend.domain.moderation.repository.UserBlockRepository
 import com.dq.backend.domain.auth.repository.UserAuthProviderRepository
 import com.dq.backend.domain.auth.service.RefreshTokenService
 import com.dq.backend.domain.room.repository.RoomRepository
@@ -52,6 +53,7 @@ class UserService(
     private val authProviderRepository: UserAuthProviderRepository,
     private val defaultItemService: DefaultItemService,
     private val userDecorService: UserDecorService,
+    private val blockRepository: UserBlockRepository,
 ) {
 
     fun getUser(userId: Long): User =
@@ -166,6 +168,7 @@ class UserService(
         userDecorService.removeAll(userId) // 개인 방과 방 사진
         refreshTokenService.revokeAll(userId)
         authProviderRepository.deleteAllByUserId(userId)
+        blockRepository.deleteAllInvolving(userId) // 내가 건 차단, 나를 향한 차단
         user.email = null
         user.passwordHash = null
         user.fcmToken = null
