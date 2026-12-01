@@ -280,7 +280,7 @@ class DecorFlowTest {
             jsonPath("$.userId") { value(myId) }
             jsonPath("$.background") { value(null) }
             jsonPath("$.placements.length()") { value(0) }
-            jsonPath("$.thumbnailUrl") { value(null) }
+            jsonPath("$.thumbnailUrl") { value(defaultThumb) }
             jsonPath("$.updatedAt") { value(null) }
         }
         mockMvc.get("/api/v1/users/$myId/decorations") { header("Authorization", "Bearer $friend") }
@@ -366,7 +366,7 @@ class DecorFlowTest {
         fun put(body: String, token: String = me) = mockMvc.put("/api/v1/users/me/decorations") { header("Authorization", "Bearer $token"); contentType = json; content = body }
         fun profileThumb(): JsonNode = parse(mockMvc.get("/api/v1/users/$myId") { header("Authorization", "Bearer $other") }.andReturn().response.contentAsString).get("roomThumbnailUrl")
 
-        assertEquals(true, profileThumb().isNull)
+        assertEquals(defaultThumb, profileThumb().asString()) // 사진이 없으면 기본 빈 방
         val first = uploadImage(me, "ROOM_THUMBNAIL")
         val firstUrl = first.get("url").asString(); val firstThumb = first.get("thumbnailUrl").asString()
         put("""{"backgroundItemId":$floor,"thumbnailUrl":"$firstThumb"}""").andExpect { status { isOk() }; jsonPath("$.thumbnailUrl") { value(firstThumb) } }
@@ -437,6 +437,49 @@ class DecorFlowTest {
             .andExpect { status { isOk() }; jsonPath("$.placements.length()") { value(1) }; jsonPath("$.background.itemId") { value(floor) } }
     }
 
+    @Test
+    fun `사진이 없는 방은 기본 빈 방 그림을 주고 그 그림은 어떤 경우에도 지워지지 않는다`() {
+        val owner = user("dflt"); val viewer = user("dflv")
+        val ownerId = parse(mockMvc.get("/api/v1/users/me") { header("Authorization", "Bearer $owner") }.andReturn().response.contentAsString).get("userId").asLong()
+        val roomId = room(owner)
+        fun putRoom(body: String) = mockMvc.put("/api/v1/rooms/$roomId/decorations") { header("Authorization", "Bearer $owner"); contentType = json; content = body }
+        fun putMine(body: String) = mockMvc.put("/api/v1/users/me/decorations") { header("Authorization", "Bearer $owner"); contentType = json; content = body }
+
+        // 그림 파일이 실제로 받아지고, 로그인 없이도 열린다
+        val file = mockMvc.get("/files/rooms/default/room_empty_v1.png").andExpect { status { isOk() } }.andReturn().response
+        assertEquals(true, file.contentAsByteArray.size > 10_000)
+
+        // 방금 만든 방: 목록·내 방 목록·상세·꾸미기 조회 모두 기본 그림
+        val listed = parse(mockMvc.get("/api/v1/rooms") { header("Authorization", "Bearer $viewer"); param("size", "100") }.andReturn().response.contentAsString)
+            .get("content").toList().first { it.get("roomId").asLong() == roomId }
+        assertEquals(defaultThumb, listed.get("thumbnailUrl").asString())
+        mockMvc.get("/api/v1/rooms/mine") { header("Authorization", "Bearer $owner") }.andExpect { status { isOk() }; jsonPath("$[0].thumbnailUrl") { value(defaultThumb) } }
+        mockMvc.get("/api/v1/rooms/$roomId") { header("Authorization", "Bearer $viewer") }.andExpect { status { isOk() }; jsonPath("$.thumbnailUrl") { value(defaultThumb) } }
+        mockMvc.get("/api/v1/rooms/$roomId/decorations") { header("Authorization", "Bearer $viewer") }.andExpect { status { isOk() }; jsonPath("$.thumbnailUrl") { value(defaultThumb) } }
+        // 개인 방과 공개 프로필도 같다
+        mockMvc.get("/api/v1/users/$ownerId/decorations") { header("Authorization", "Bearer $viewer") }.andExpect { status { isOk() }; jsonPath("$.thumbnailUrl") { value(defaultThumb) } }
+        mockMvc.get("/api/v1/users/$ownerId") { header("Authorization", "Bearer $viewer") }.andExpect { status { isOk() }; jsonPath("$.roomThumbnailUrl") { value(defaultThumb) } }
+
+        // 앱이 받은 기본 주소를 그대로 되돌려 보내도 오류가 아니고, 두 방이 동시에 그래도 서로 막지 않는다
+        putRoom("""{"thumbnailUrl":"$defaultThumb"}""").andExpect { status { isOk() }; jsonPath("$.thumbnailUrl") { value(defaultThumb) } }
+        putMine("""{"thumbnailUrl":"$defaultThumb"}""").andExpect { status { isOk() }; jsonPath("$.thumbnailUrl") { value(defaultThumb) } }
+        val otherRoom = room(viewer)
+        mockMvc.put("/api/v1/rooms/$otherRoom/decorations") { header("Authorization", "Bearer $viewer"); contentType = json; content = """{"thumbnailUrl":"$defaultThumb"}""" }
+            .andExpect { status { isOk() } }
+
+        // 실제 사진을 올렸다가 지우고, 다시 기본 주소를 보내고, 방을 삭제해도 기본 그림 파일은 남는다
+        val real = uploadImage(owner, "ROOM_THUMBNAIL").get("url").asString()
+        putRoom("""{"thumbnailUrl":"$real"}""").andExpect { status { isOk() }; jsonPath("$.thumbnailUrl") { value(real) } }
+        assertEquals(200, served(defaultThumb))
+        putRoom("""{"thumbnailUrl":"$defaultThumb"}""").andExpect { status { isOk() }; jsonPath("$.thumbnailUrl") { value(defaultThumb) } }
+        assertEquals(404, served(real)) // 기본 주소로 바꾸면 그 방의 옛 사진은 지워진다
+        assertEquals(200, served(defaultThumb))
+        putMine("""{"thumbnailUrl":null}""").andExpect { status { isOk() } }
+        mockMvc.delete("/api/v1/rooms/$roomId") { header("Authorization", "Bearer $owner") }.andExpect { status { isNoContent() } }
+        mockMvc.delete("/api/v1/rooms/$otherRoom") { header("Authorization", "Bearer $viewer") }.andExpect { status { isNoContent() } }
+        assertEquals(200, served(defaultThumb))
+    }
+
     private fun uploadImage(token: String, purpose: String): JsonNode {
         val png = ByteArrayOutputStream().also { ImageIO.write(BufferedImage(640, 480, BufferedImage.TYPE_INT_ARGB), "png", it) }.toByteArray()
         return parse(
@@ -447,6 +490,9 @@ class DecorFlowTest {
             }.andExpect { status { isCreated() } }.andReturn().response.contentAsString,
         )
     }
+
+    /** 사진이 없는 방에 서버가 대신 주는 기본 빈 방 그림 */
+    private val defaultThumb = "http://localhost:8080/files/rooms/default/room_empty_v1.png"
 
     private fun served(url: String) = mockMvc.get(url.substringAfter("http://localhost:8080")).andReturn().response.status
 
@@ -491,8 +537,8 @@ class DecorFlowTest {
         assertEquals(200, served(secondThumb)); assertEquals(200, served(otherUrl)); assertEquals(200, served(proof))
 
         // null 이면 사진을 없애고 파일도 지운다
-        put("""{"thumbnailUrl":null}""").andExpect { status { isOk() }; jsonPath("$.thumbnailUrl") { value(null) } }
-        assertEquals(true, listed().get("thumbnailUrl").isNull)
+        put("""{"thumbnailUrl":null}""").andExpect { status { isOk() }; jsonPath("$.thumbnailUrl") { value(defaultThumb) } }
+        assertEquals(defaultThumb, listed().get("thumbnailUrl").asString())
         assertEquals(404, served(secondUrl)); assertEquals(404, served(secondThumb))
 
         // 룸을 삭제하면 그 룸의 사진도 지워진다

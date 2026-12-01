@@ -82,7 +82,7 @@ class UserDecorService(
 
         // 대표 사진: 키를 보내지 않았으면 그대로 둔다. 바뀌면 옛 파일을 지운다(저장이 확정된 뒤)
         request.thumbnailUrl?.let { requested ->
-            val next = requested.map { it.trim() }.filter { it.isNotEmpty() }.map { roomThumbnailService.validateForUser(it, userId) }.orElse(null)
+            val next = requested.map { it.trim() }.filter { it.isNotEmpty() && !roomThumbnailService.isDefault(it) }.map { roomThumbnailService.validateForUser(it, userId) }.orElse(null)
             val previous = room.thumbnailUrl
             if (next != previous) {
                 room.thumbnailUrl = next
@@ -106,8 +106,8 @@ class UserDecorService(
         }
     }
 
-    /** 방 대표 사진 주소 (공개 프로필용). 없으면 null */
-    fun thumbnailUrlOf(userId: Long): String? = userRoomRepository.findByIdOrNull(userId)?.thumbnailUrl
+    /** 방 대표 사진 주소 (공개 프로필용). 없으면 기본 빈 방 그림 */
+    fun thumbnailUrlOf(userId: Long): String? = roomThumbnailService.orDefault(userRoomRepository.findByIdOrNull(userId)?.thumbnailUrl)
 
     /** 회원 탈퇴: 그 사람의 방과 방 사진을 지운다. 호출한 쪽의 트랜잭션 안에서 실행된다. */
     @Transactional
@@ -135,7 +135,7 @@ class UserDecorService(
             userId = user.id,
             background = room?.backgroundItemId?.let { items[it] }?.let { DecorItemBrief.from(it) },
             placements = rows.mapNotNull { d -> items[d.itemId]?.let { PlacementResponse.from(d, it) } },
-            thumbnailUrl = room?.thumbnailUrl,
+            thumbnailUrl = roomThumbnailService.orDefault(room?.thumbnailUrl),
             updatedAt = room?.updatedAt,
             updatedBy = room?.let { UserBrief.from(user) },
         )
