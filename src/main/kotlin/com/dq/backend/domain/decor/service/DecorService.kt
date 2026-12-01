@@ -86,7 +86,7 @@ class DecorService(
         }
         // 대표 사진: 키를 보내지 않았으면 그대로 둔다. 바뀌면 옛 파일을 지운다(저장이 확정된 뒤).
         request.thumbnailUrl?.let { requested ->
-            val next = requested.map { it.trim() }.filter { it.isNotEmpty() }.map { roomThumbnailService.validate(it, roomId) }.orElse(null)
+            val next = requested.map { it.trim() }.filter { it.isNotEmpty() && !roomThumbnailService.isDefault(it) }.map { roomThumbnailService.validate(it, roomId) }.orElse(null)
             val previous = room.thumbnailUrl
             if (next != previous) {
                 room.thumbnailUrl = next
@@ -137,7 +137,7 @@ class DecorService(
             roomId = room.id,
             background = room.backgroundItemId?.let { items[it] }?.let { DecorItemBrief.from(it) },
             placements = rows.mapNotNull { d -> items[d.itemId]?.let { PlacementResponse.from(d, it) } },
-            thumbnailUrl = room.thumbnailUrl,
+            thumbnailUrl = roomThumbnailService.orDefault(room.thumbnailUrl),
             updatedAt = room.decorUpdatedAt,
             updatedBy = room.decorUpdatedBy?.let { userRepository.findByIdOrNull(it) }?.let { UserBrief.from(it) },
         )

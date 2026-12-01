@@ -1,6 +1,6 @@
 # Daily Quest API 명세서
 
-> 버전: v0.19 · 작성일: 2026-11-05 · 최종 수정: 2026-12-01 · 담당: 백엔드(임정원)
+> 버전: v0.20 · 작성일: 2026-11-05 · 최종 수정: 2026-12-01 · 담당: 백엔드(임정원)
 >
 > 기획 원본은 Manyfast 프로젝트 "Daily Quest (DQ)"의 기능명세서입니다. 이 문서는 그 결정을 API 계약으로 옮긴 것이며, 기획에서 아직 **미결정**인 수치는 12장에 모아 두고 본문에는 권장 기본값을 적었습니다 (표시: †).
 >
@@ -353,7 +353,7 @@ Authorization: Bearer {accessToken}
 
 ### 3.3 공개 프로필 `GET /users/{userId}` 🔒
 
-응답 `200`: `userId`, `nickname`, `gender`, `avatar`, `stats`, `roomThumbnailUrl` 만 반환 (이메일, 코인 제외). `roomThumbnailUrl`(v0.19)은 그 사람의 개인 방 사진(8.5)이고 없으면 `null` 입니다. 다른 사용자의 아바타를 그릴 때는 `avatar`의 아이템 ID들을 7.1.1로 한 번에 조회해 `modelUrl`을 얻습니다.
+응답 `200`: `userId`, `nickname`, `gender`, `avatar`, `stats`, `roomThumbnailUrl` 만 반환 (이메일, 코인 제외). `roomThumbnailUrl`(v0.19)은 그 사람의 개인 방 사진(8.5)이고, 없으면 기본 빈 방 그림(4.1, v0.20)입니다. 다른 사용자의 아바타를 그릴 때는 `avatar`의 아이템 ID들을 7.1.1로 한 번에 조회해 `modelUrl`을 얻습니다.
 
 에러: `USER_NOT_FOUND` (404)
 
@@ -461,7 +461,15 @@ Authorization: Bearer {accessToken}
 
 `joined`: 요청자가 이미 멤버인지.
 
-`thumbnailUrl`(v0.17): 룸 대표 사진. 멤버가 꾸미기를 저장할 때 함께 보낸 방 캡처입니다(8.2). 아직 없는 룸은 `null` 이니 앱의 기본 그림을 보여 주세요.
+`thumbnailUrl`(v0.17): 룸 대표 사진. 멤버가 꾸미기를 저장할 때 함께 보낸 방 캡처입니다(8.2).
+
+**기본 빈 방 그림(v0.20)**: 사진이 없는 방은 `null` 대신 기본 빈 방 그림의 주소가 옵니다. 그래서 `thumbnailUrl` 은 항상 값이 있고, 앱은 그대로 표시하면 됩니다.
+
+- 주소: `https://dq-uploads-prod.s3.ap-northeast-2.amazonaws.com/rooms/default/room_empty_v1.png` (640×480, 4:3, 배경 투명). 모든 방이 같은 주소를 받으니 한 번만 내려받으면 됩니다.
+- 적용되는 곳: 4.1·4.2 목록, 4.4 상세, 8.1·8.4·8.7 꾸미기 조회의 `thumbnailUrl`, 3.3 공개 프로필의 `roomThumbnailUrl`.
+- 실제 사진이 있는지 가려야 하면 주소에 `/rooms/default/` 가 들어 있는지로 판단합니다. 들어 있으면 그 방에는 아직 찍은 사진이 없습니다.
+- 이 주소를 꾸미기 저장의 `thumbnailUrl` 로 되돌려 보내도 오류가 아닙니다. 서버는 "사진 없음"으로 저장합니다(`null` 을 보낸 것과 같아서, 그 방에 실제 사진이 있었다면 지워집니다). 기존 사진을 유지하려면 `thumbnailUrl` 을 보내지 마세요.
+- 기본 그림 파일은 서버가 지우지 않습니다.
 
 **인기순 정렬 규칙 (조회수)**
 
@@ -1117,7 +1125,7 @@ Authorization: Bearer {accessToken}
 }
 ```
 
-`thumbnailUrl`(v0.17): 룸 대표 사진. 없으면 `null`.
+`thumbnailUrl`(v0.17): 룸 대표 사진. 없으면 기본 빈 방 그림(4.1, v0.20).
 
 `item.thumbnailUrl`(v0.7): 가구 고르기 목록에 쓸 썸네일. 방에 그릴 때는 `imageUrl`을 씁니다. `item.code`(v0.6): 에셋 ID. 8.3의 `item`에도 같은 필드가 있습니다. `background`가 `null`이면 배경을 고르지 않은 룸입니다.
 
@@ -1190,7 +1198,7 @@ Authorization: Bearer {accessToken}
 }
 ```
 
-- 한 번도 저장하지 않았으면 빈 방입니다: `background: null`, `placements: []`, `thumbnailUrl: null`, `updatedAt: null`, `updatedBy: null`.
+- 한 번도 저장하지 않았으면 빈 방입니다: `background: null`, `placements: []`, `updatedAt: null`, `updatedBy: null`. `thumbnailUrl` 은 기본 빈 방 그림(4.1, v0.20)입니다.
 - `roomId` 는 없습니다. `ownerId` 와 `updatedBy` 는 언제나 방 주인입니다.
 
 ### 8.5 내 방 저장 `PUT /users/me/decorations` 🔒 (v0.19)
@@ -1369,6 +1377,7 @@ users ──< room_members >── rooms ──< missions ──< proofs ──<
 
 | 버전 | 날짜 | 내용 |
 |---|---|---|
+| v0.20 | 2026-12-01 | 기본 빈 방 그림: 사진이 없는 방의 `thumbnailUrl`(그룹 방 목록·상세·꾸미기 조회, 개인 방)과 공개 프로필의 `roomThumbnailUrl` 이 `null` 대신 기본 그림 주소(`…/rooms/default/room_empty_v1.png`)로 옴. 기존 방에도 바로 적용. 업로드·삭제 규칙은 그대로이고 기본 주소를 되돌려 보내면 "사진 없음"으로 처리 |
 | v0.19 | 2026-12-01 | 개인 방: `GET`·`PUT /users/me/decorations`, `GET /users/me/decorations/available`, `GET /users/{userId}/decorations` 신설(8.4~8.7). 내가 가진 가구만 종류마다 하나씩(`ITEM_NOT_OWNED` 403). 방 사진은 `ROOM_THUMBNAIL` 그대로. 공개 프로필(3.3)에 `roomThumbnailUrl` 추가. 회원 탈퇴 시 개인 방과 방 사진 삭제. 그룹 방 사진도 개인 방이 쓰는 주소는 거절 |
 | v0.18 | 2026-11-30 | 공개 룸 둘러보기: 꾸미기 조회(8.1)를 공개 룸에 한해 비멤버에게도 허용(기존 403 → 200). 비공개 룸은 그대로 멤버만. 저장(8.2)·배치 가능한 가구(8.3)는 변경 없음 |
 | v0.17 | 2026-11-29 | 룸 대표 사진: 꾸미기 저장(8.2)에 `thumbnailUrl` 추가(생략=유지, null=없음). `POST /uploads`(purpose=ROOM_THUMBNAIL)로 올린 주소만 허용. 사진이 바뀌거나 룸이 삭제되면 옛 파일 삭제. 4.4 상세와 8.1 응답에 `thumbnailUrl` 추가(4.1·4.2 목록에는 원래 있었고 이제 값이 채워짐) |
