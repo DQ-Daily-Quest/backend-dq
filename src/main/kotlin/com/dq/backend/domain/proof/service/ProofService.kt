@@ -63,6 +63,7 @@ class ProofService(
     private val rewardService: RewardService,
     private val notificationService: NotificationService,
     private val blockRepository: UserBlockRepository,
+    private val proofCleanupService: ProofCleanupService,
 ) {
     companion object {
         /** 허용 이모지 (api.md 6.5, 12장 #21 기본안) */
@@ -232,10 +233,7 @@ class ProofService(
         val proof = getProof(proofId)
         if (proof.userId != userId) throw ForbiddenException()
         if (!proof.isPending()) throw BusinessException(ErrorCode.PROOF_ALREADY_FINALIZED)
-        voteRepository.deleteAllByProofId(proofId)
-        reactionRepository.deleteAllByProofId(proofId)
-        viewRepository.deleteAllByProofId(proofId)
-        proofRepository.delete(proof)
+        proofCleanupService.remove(listOf(proof)) // 투표·리액션·조회·알림과 올린 파일까지
     }
 
     // ---------- 내부 ----------

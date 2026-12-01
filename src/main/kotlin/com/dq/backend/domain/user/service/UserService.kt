@@ -2,6 +2,8 @@ package com.dq.backend.domain.user.service
 
 import com.dq.backend.domain.decor.service.UserDecorService
 import com.dq.backend.domain.moderation.repository.UserBlockRepository
+import com.dq.backend.domain.notification.repository.NotificationRepository
+import com.dq.backend.domain.proof.service.ProofCleanupService
 import com.dq.backend.domain.auth.repository.UserAuthProviderRepository
 import com.dq.backend.domain.auth.service.RefreshTokenService
 import com.dq.backend.domain.room.repository.RoomRepository
@@ -54,6 +56,8 @@ class UserService(
     private val defaultItemService: DefaultItemService,
     private val userDecorService: UserDecorService,
     private val blockRepository: UserBlockRepository,
+    private val proofCleanupService: ProofCleanupService,
+    private val notificationRepository: NotificationRepository,
 ) {
 
     fun getUser(userId: Long): User =
@@ -152,7 +156,7 @@ class UserService(
     }
 
     /**
-     * 회원 탈퇴 (api.md 3.6). 방장인 룸이 있으면 거부. 계정 정보는 비우고 활동 기록은 익명화해 보존한다.
+     * 회원 탈퇴 (api.md 3.6). 방장인 룸이 있으면 거부. 계정 정보와 올린 인증은 지우고, 나머지 활동 기록은 익명화해 보존한다.
      * 비밀번호가 있는 계정은 비밀번호 확인, 소셜 전용 계정은 로그인 자체로 본인 확인.
      */
     @Transactional
@@ -169,6 +173,9 @@ class UserService(
         refreshTokenService.revokeAll(userId)
         authProviderRepository.deleteAllByUserId(userId)
         blockRepository.deleteAllInvolving(userId) // 내가 건 차단, 나를 향한 차단
+        proofCleanupService.removeAllOf(userId) // 올린 인증과 그 사진·영상 (얼굴이 담겼을 수 있어 남기지 않는다)
+        notificationRepository.deleteAllByUserId(userId)
+        user.gender = null
         user.email = null
         user.passwordHash = null
         user.fcmToken = null

@@ -395,7 +395,9 @@ Authorization: Bearer {accessToken}
 
 - 본인 확인을 위해 비밀번호를 받습니다. 불일치 시 `INVALID_CREDENTIALS` (401).
 - **방장인 룸이 하나라도 있으면 탈퇴할 수 없습니다** (`OWNER_MUST_TRANSFER`, 409). 4.13으로 위임하거나 4.6으로 삭제한 뒤 탈퇴합니다.
-- 탈퇴 시 계정 로그인 정보는 삭제하고, 인증·보상 등 활동 기록은 **익명화해 보존**합니다 (`users` 행은 남기되 `email`·`password_hash`·`fcm_token`을 비우고 `nickname`을 `탈퇴한 사용자`로 바꿈, `deleted_at` 기록). 룸 멤버십과 Refresh Token은 삭제합니다. 개인 방(8.4)의 배치와 방 사진도 삭제합니다(v0.19).
+- 탈퇴 시 계정 로그인 정보는 삭제하고, 보상 등 나머지 활동 기록은 **익명화해 보존**합니다 (`users` 행은 남기되 `email`·`password_hash`·`fcm_token`·`gender`를 비우고 `nickname`을 `탈퇴회원…`으로 바꿈, `deleted_at` 기록). 룸 멤버십과 Refresh Token은 삭제합니다. 개인 방(8.4)의 배치와 방 사진도 삭제합니다(v0.19).
+- **올린 인증은 상태와 관계없이 모두 삭제됩니다(v0.21).** 사진·영상·썸네일 파일, 그 인증에 달린 투표·리액션·조회 기록·알림도 함께 지워집니다. 다른 멤버의 피드에서 사라지고 `GET /proofs/{id}` 는 `PROOF_NOT_FOUND` 가 됩니다. 받은 알림과 차단 목록도 지워집니다.
+- 남는 것: 만든 미션(작성자는 탈퇴회원으로 표시), 다른 사람의 인증에 남긴 투표·리액션, 코인·아이템·아바타·연속 달성 기록(익명 계정에 연결), 접수한 신고.
 
 응답 `204`
 
@@ -738,7 +740,7 @@ Authorization: Bearer {accessToken}
 
 응답 `201`: 5.1의 단일 미션 객체
 
-에러 추가: `NOT_A_MEMBER` (404, 대상이 룸 멤버가 아님), `VALIDATION_ERROR` (400, 본인을 대상으로 지정)
+에러 추가: `NOT_A_MEMBER` (404, 대상이 룸 멤버가 아님), `VALIDATION_ERROR` (400, 본인을 대상으로 지정), `CANNOT_SEND_MISSION` (403, 대상이 나를 차단함. 13.2, v0.21)
 
 에러: `FORBIDDEN` (403, 멤버 아님), `VALIDATION_ERROR` (400)
 
@@ -948,7 +950,7 @@ Authorization: Bearer {accessToken}
 
 ### 6.8 인증 삭제 `DELETE /proofs/{proofId}` 🔒
 
-제출자 본인이 `PENDING` 상태의 인증만 삭제할 수 있습니다. 연결된 투표(`proof_votes`)와 리액션도 함께 삭제됩니다.
+제출자 본인이 `PENDING` 상태의 인증만 삭제할 수 있습니다. 연결된 투표(`proof_votes`)와 리액션, 조회 기록, 알림, 올린 파일(사진·영상·썸네일)도 함께 삭제됩니다(파일 삭제는 v0.21).
 
 응답 `204`
 
@@ -1423,6 +1425,8 @@ users ──< room_members >── rooms ──< missions ──< proofs ──<
 - 차단하면 **차단한 사람에게만** 다음이 적용됩니다:
   - 상대의 인증이 피드(6.6)와 승인 대기 목록(6.7), `pendingProofCount`(4.2)에서 빠집니다. 해제하면 다시 보입니다.
   - 상대가 인증을 올렸을 때 오는 알림(`PROOF_SUBMITTED`)과 푸시가 오지 않습니다.
+  - 상대가 **나를 지정해 미션을 보낼 수 없습니다**(5.3): 상대에게 `403 CANNOT_SEND_MISSION` "이 멤버에게는 미션을 보낼 수 없습니다." 가 갑니다. 차단이라는 말은 없지만 상대가 짐작할 수는 있습니다. 앱은 이 문구를 그대로 보여 주면 됩니다.
+  - 상대가 룸 전체 미션을 만들었을 때 오는 알림(`NEW_MEMBER_MISSION`)과 푸시가 오지 않습니다. 미션 자체는 룸의 것이라 미션 목록에는 보입니다.
 - **적용되지 않는 것** (v0.21): 멤버 목록과 프로필, 미션 목록, 룸 꾸미기에는 상대가 그대로 보입니다. 인증 상세(6.3)는 주소를 알면 열립니다. 같은 룸에서 내보내려면 방장의 멤버 내보내기(4.12)를 쓰세요.
 - 상대에게는 차단 사실을 알리지 않고, 상대 화면은 달라지지 않습니다.
 - 멤버 미션의 승인자(미션을 만든 사람)가 제출자를 차단하면 그 인증은 승인 대기에 나오지 않아 마감 후 만료됩니다.
@@ -1444,7 +1448,7 @@ users ──< room_members >── rooms ──< missions ──< proofs ──<
 
 | 버전 | 날짜 | 내용 |
 |---|---|---|
-| v0.21 | 2026-12-01 | 신고·차단 13장 신설: `POST /reports`(인증·사용자·룸·미션, 운영자 메일 알림), `PUT`·`DELETE /users/me/blocks/{userId}`, `GET /users/me/blocks`. 신고한 인증과 차단한 사용자의 인증은 피드(6.6)·승인 대기(6.7)·`pendingProofCount` 에서 빠지고 제출 알림도 오지 않음. `CANNOT_REPORT_SELF`·`CANNOT_BLOCK_SELF`, 신고 횟수 제한(1.7), reports·user_blocks(V17) |
+| v0.21 | 2026-12-01 | 신고·차단 13장 신설: `POST /reports`(인증·사용자·룸·미션, 운영자 메일 알림), `PUT`·`DELETE /users/me/blocks/{userId}`, `GET /users/me/blocks`. 신고한 인증과 차단한 사용자의 인증은 피드(6.6)·승인 대기(6.7)·`pendingProofCount` 에서 빠지고 제출 알림도 오지 않음. `CANNOT_REPORT_SELF`·`CANNOT_BLOCK_SELF`, 신고 횟수 제한(1.7), reports·user_blocks(V17). 나를 차단한 멤버에게 미션 지정 불가(`CANNOT_SEND_MISSION` 403), 룸 전체 미션 알림 제외. **회원 탈퇴 시 올린 인증과 파일을 모두 삭제**(3.6), 받은 알림 삭제, 성별 비움. 인증 삭제(6.8) 때 파일도 삭제 |
 | v0.20 | 2026-12-01 | 기본 빈 방 그림: 사진이 없는 방의 `thumbnailUrl`(그룹 방 목록·상세·꾸미기 조회, 개인 방)과 공개 프로필의 `roomThumbnailUrl` 이 `null` 대신 기본 그림 주소(`…/rooms/default/room_empty_v1.png`)로 옴. 기존 방에도 바로 적용. 업로드·삭제 규칙은 그대로이고 기본 주소를 되돌려 보내면 "사진 없음"으로 처리 |
 | v0.19 | 2026-12-01 | 개인 방: `GET`·`PUT /users/me/decorations`, `GET /users/me/decorations/available`, `GET /users/{userId}/decorations` 신설(8.4~8.7). 내가 가진 가구만 종류마다 하나씩(`ITEM_NOT_OWNED` 403). 방 사진은 `ROOM_THUMBNAIL` 그대로. 공개 프로필(3.3)에 `roomThumbnailUrl` 추가. 회원 탈퇴 시 개인 방과 방 사진 삭제. 그룹 방 사진도 개인 방이 쓰는 주소는 거절 |
 | v0.18 | 2026-11-30 | 공개 룸 둘러보기: 꾸미기 조회(8.1)를 공개 룸에 한해 비멤버에게도 허용(기존 403 → 200). 비공개 룸은 그대로 멤버만. 저장(8.2)·배치 가능한 가구(8.3)는 변경 없음 |

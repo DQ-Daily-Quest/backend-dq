@@ -23,6 +23,11 @@ interface ProofRepository : JpaRepository<Proof, Long> {
     fun existsByMissionId(missionId: Long): Boolean
     fun existsByMissionIdAndStatusIn(missionId: Long, statuses: Collection<ProofStatus>): Boolean
     fun findAllByMissionIdOrderByCreatedAtDesc(missionId: Long): List<Proof>
+    fun findAllByUserId(userId: Long): List<Proof>
+
+    /** 이 주소의 파일을 ids 밖의 다른 인증이 쓰고 있는지 (파일을 지워도 되는지 확인용) */
+    @Query("select count(p) > 0 from Proof p where p.id not in :ids and (p.mediaUrl = :url or p.thumbnailUrl = :url)")
+    fun existsOtherUsingFile(url: String, ids: Collection<Long>): Boolean
     fun countByUserIdAndStatus(userId: Long, status: ProofStatus): Long
 
     /** 미션별 인증 수 */
