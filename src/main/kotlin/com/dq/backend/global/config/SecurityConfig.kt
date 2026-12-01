@@ -19,7 +19,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 /**
  * 보안 설정.
  * - 세션 없음(stateless), CSRF 비활성화 (모바일 API)
- * - 공개 경로: 인증 API, 헬스체크, Swagger, 업로드 파일
+ * - 공개 경로: 인증 API, 헬스체크, Swagger, 업로드 파일, 안내 페이지
  * - 그 외 경로는 JwtAuthenticationFilter가 넣어준 인증이 있어야 통과
  */
 @Configuration
@@ -40,6 +40,11 @@ class SecurityConfig(private val jwtAuthenticationFilter: JwtAuthenticationFilte
             "/swagger-ui/**",
             "/v3/api-docs/**",
             "/files/**",
+            // 안내 페이지 (LegalPageConfig): 로그인 없이 누구나 읽을 수 있어야 한다
+            "/privacy",
+            "/terms",
+            "/account-deletion",
+            "/legal/**",
         )
     }
 
