@@ -53,6 +53,9 @@ dq:
     username: ${MAIL_USERNAME:}
     password: ${MAIL_PASSWORD:}
     from-name: ${MAIL_FROM_NAME:Daily Quest}
+  moderation:
+    # 신고가 들어오면 알릴 운영자 메일 주소. 비우면 로그로만 남긴다 (메일 발송 계정이 설정돼 있어야 실제로 나간다).
+    notify-email: ${MODERATION_NOTIFY_EMAIL:}
   oauth:
     google:
       # 서버 검증용 웹 클라이언트 ID (Google Cloud 프로젝트 dq-daily-quest). 공개 값.

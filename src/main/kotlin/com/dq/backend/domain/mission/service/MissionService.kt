@@ -10,6 +10,8 @@ import com.dq.backend.domain.mission.entity.Mission
 import com.dq.backend.domain.mission.entity.MissionType
 import com.dq.backend.domain.mission.entity.RewardType
 import com.dq.backend.domain.mission.repository.MissionRepository
+import com.dq.backend.domain.moderation.entity.UserBlockId
+import com.dq.backend.domain.moderation.repository.UserBlockRepository
 import com.dq.backend.domain.notification.entity.NotificationType
 import com.dq.backend.domain.notification.service.NotificationService
 import com.dq.backend.domain.room.dto.UserBrief
@@ -39,6 +41,7 @@ class MissionService(
     private val appMissionService: AppMissionService,
     private val proofStats: MissionProofStatsPort,
     private val notificationService: NotificationService,
+    private val blockRepository: UserBlockRepository,
 ) {
     companion object {
         const val MAX_PAGE_SIZE = 100
@@ -95,6 +98,8 @@ class MissionService(
         request.assigneeUserId?.let { assignee ->
             if (assignee == userId) throw BusinessException(ErrorCode.VALIDATION_ERROR, "본인을 대상으로 지정할 수 없습니다.")
             if (!roomMemberRepository.existsByIdRoomIdAndIdUserId(roomId, assignee)) throw NotFoundException(ErrorCode.NOT_A_MEMBER)
+            // 나를 차단한 멤버에게는 미션을 보낼 수 없다 (api.md 13.2). 차단했다고 밝히지 않는 문구로 거절한다.
+            if (blockRepository.existsById(UserBlockId(blockerId = assignee, blockedId = userId))) throw BusinessException(ErrorCode.CANNOT_SEND_MISSION)
         }
         val mission = missionRepository.save(
             Mission(
@@ -112,6 +117,8 @@ class MissionService(
         val creatorName = userRepository.findByIdOrNull(userId)?.nickname ?: "멤버"
         val recipients = request.assigneeUserId?.let { listOf(it) }
             ?: roomMemberRepository.findAllByIdRoomIdOrderByJoinedAtAsc(roomId).map { it.id.userId }.filter { it != userId }
+                // 작성자를 차단한 멤버에게는 알리지 않는다 (미션 자체는 룸의 것이라 목록에는 보인다)
+                .let { members -> members - blockRepository.findBlockerIdsAmong(userId, members) }
         val title = if (request.assigneeUserId != null) "${creatorName}님이 미션을 보냈어요" else "${creatorName}님이 새 미션을 만들었어요"
         notificationService.notify(recipients, NotificationType.NEW_MEMBER_MISSION, title, mission.content,
             NotificationService.Refs(roomId = roomId, missionId = mission.id))

@@ -23,6 +23,11 @@ interface ProofRepository : JpaRepository<Proof, Long> {
     fun existsByMissionId(missionId: Long): Boolean
     fun existsByMissionIdAndStatusIn(missionId: Long, statuses: Collection<ProofStatus>): Boolean
     fun findAllByMissionIdOrderByCreatedAtDesc(missionId: Long): List<Proof>
+    fun findAllByUserId(userId: Long): List<Proof>
+
+    /** 이 주소의 파일을 ids 밖의 다른 인증이 쓰고 있는지 (파일을 지워도 되는지 확인용) */
+    @Query("select count(p) > 0 from Proof p where p.id not in :ids and (p.mediaUrl = :url or p.thumbnailUrl = :url)")
+    fun existsOtherUsingFile(url: String, ids: Collection<Long>): Boolean
     fun countByUserIdAndStatus(userId: Long, status: ProofStatus): Long
 
     /** 미션별 인증 수 */
@@ -33,16 +38,26 @@ interface ProofRepository : JpaRepository<Proof, Long> {
     @Query("select p from Proof p where p.userId = :userId and p.missionId in :missionIds and p.status in ('PENDING','APPROVED')")
     fun findMineByMissionIds(userId: Long, missionIds: Collection<Long>): List<Proof>
 
-    /** 룸 피드: since 이후 인증, 최신순 (api.md 6.6) */
+    /**
+     * 룸 피드: since 이후 인증, 최신순 (api.md 6.6).
+     * 보는 사람이 차단한 사용자의 인증과 직접 신고한 인증은 뺀다 (api.md 13장). 아래 승인 대기 쿼리들도 같다.
+     */
     @Query(
         value = """
             select p from Proof p join Mission m on p.missionId = m.id
             where m.roomId = :roomId and p.createdAt >= :since
+              and not exists (select b from UserBlock b where b.id.blockerId = :viewerId and b.id.blockedId = p.userId)
+              and not exists (select r from Report r where r.reporterId = :viewerId and r.targetType = 'PROOF' and r.targetId = p.id)
             order by p.createdAt desc
         """,
-        countQuery = "select count(p) from Proof p join Mission m on p.missionId = m.id where m.roomId = :roomId and p.createdAt >= :since",
+        countQuery = """
+            select count(p) from Proof p join Mission m on p.missionId = m.id
+            where m.roomId = :roomId and p.createdAt >= :since
+              and not exists (select b from UserBlock b where b.id.blockerId = :viewerId and b.id.blockedId = p.userId)
+              and not exists (select r from Report r where r.reporterId = :viewerId and r.targetType = 'PROOF' and r.targetId = p.id)
+        """,
     )
-    fun findFeed(roomId: Long, since: Instant, pageable: Pageable): Page<Proof>
+    fun findFeed(roomId: Long, viewerId: Long, since: Instant, pageable: Pageable): Page<Proof>
 
     /** 승인 대기: 내가 아직 투표하지 않은, 남이 올린 PENDING 인증 (api.md 6.7) */
     @Query(
@@ -51,6 +66,8 @@ interface ProofRepository : JpaRepository<Proof, Long> {
             where m.roomId = :roomId and p.status = 'PENDING' and p.userId <> :userId
               and (m.type = 'APP' or m.createdBy = :userId)
               and not exists (select v from ProofVote v where v.id.proofId = p.id and v.id.voterId = :userId)
+              and not exists (select b from UserBlock b where b.id.blockerId = :userId and b.id.blockedId = p.userId)
+              and not exists (select r from Report r where r.reporterId = :userId and r.targetType = 'PROOF' and r.targetId = p.id)
             order by p.createdAt desc
         """,
         countQuery = """
@@ -58,6 +75,8 @@ interface ProofRepository : JpaRepository<Proof, Long> {
             where m.roomId = :roomId and p.status = 'PENDING' and p.userId <> :userId
               and (m.type = 'APP' or m.createdBy = :userId)
               and not exists (select v from ProofVote v where v.id.proofId = p.id and v.id.voterId = :userId)
+              and not exists (select b from UserBlock b where b.id.blockerId = :userId and b.id.blockedId = p.userId)
+              and not exists (select r from Report r where r.reporterId = :userId and r.targetType = 'PROOF' and r.targetId = p.id)
         """,
     )
     fun findPendingForVoter(roomId: Long, userId: Long, pageable: Pageable): Page<Proof>
@@ -68,6 +87,8 @@ interface ProofRepository : JpaRepository<Proof, Long> {
         where m.roomId = :roomId and p.status = 'PENDING' and p.userId <> :userId
           and (m.type = 'APP' or m.createdBy = :userId)
           and not exists (select v from ProofVote v where v.id.proofId = p.id and v.id.voterId = :userId)
+          and not exists (select b from UserBlock b where b.id.blockerId = :userId and b.id.blockedId = p.userId)
+          and not exists (select r from Report r where r.reporterId = :userId and r.targetType = 'PROOF' and r.targetId = p.id)
         """,
     )
     fun countPendingForVoter(roomId: Long, userId: Long): Long

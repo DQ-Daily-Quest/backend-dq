@@ -17,4 +17,13 @@ interface NotificationRepository : JpaRepository<Notification, Long> {
     @Modifying(clearAutomatically = true)
     @Query("update Notification n set n.readAt = :now where n.userId = :userId and n.readAt is null")
     fun markAllRead(userId: Long, now: Instant): Int
+
+    @Modifying
+    @Query("delete from Notification n where n.proofId in :proofIds")
+    fun deleteAllByProofIdIn(proofIds: Collection<Long>): Int
+
+    /** 탈퇴: 받은 알림을 모두 지운다 */
+    @Modifying
+    @Query("delete from Notification n where n.userId = :userId")
+    fun deleteAllByUserId(userId: Long): Int
 }

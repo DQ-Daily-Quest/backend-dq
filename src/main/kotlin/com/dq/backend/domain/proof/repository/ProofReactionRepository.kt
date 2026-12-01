@@ -16,4 +16,8 @@ interface ProofReactionRepository : JpaRepository<ProofReaction, ProofReactionId
     @Modifying
     @Query("delete from ProofReaction r where r.id.proofId = :proofId")
     fun deleteAllByProofId(proofId: Long): Int
+
+    @Modifying
+    @Query("delete from ProofReaction r where r.id.proofId in :proofIds")
+    fun deleteAllByProofIdIn(proofIds: Collection<Long>): Int
 }

@@ -78,4 +78,9 @@ enum class ErrorCode(val status: HttpStatus, val message: String) {
 
     // 알림 (api.md 9장)
     NOTIFICATION_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 알림입니다."),
+
+    // 신고 · 차단 (api.md 13장)
+    CANNOT_REPORT_SELF(HttpStatus.CONFLICT, "자기 자신이나 자신이 올린 것은 신고할 수 없습니다."),
+    CANNOT_BLOCK_SELF(HttpStatus.CONFLICT, "자기 자신은 차단할 수 없습니다."),
+    CANNOT_SEND_MISSION(HttpStatus.FORBIDDEN, "이 멤버에게는 미션을 보낼 수 없습니다."),
 }
