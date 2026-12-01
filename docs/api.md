@@ -1,6 +1,6 @@
 # Daily Quest API 명세서
 
-> 버전: v0.18 · 작성일: 2026-11-05 · 최종 수정: 2026-11-30 · 담당: 백엔드(임정원)
+> 버전: v0.19 · 작성일: 2026-11-05 · 최종 수정: 2026-12-01 · 담당: 백엔드(임정원)
 >
 > 기획 원본은 Manyfast 프로젝트 "Daily Quest (DQ)"의 기능명세서입니다. 이 문서는 그 결정을 API 계약으로 옮긴 것이며, 기획에서 아직 **미결정**인 수치는 12장에 모아 두고 본문에는 권장 기본값을 적었습니다 (표시: †).
 >
@@ -353,7 +353,7 @@ Authorization: Bearer {accessToken}
 
 ### 3.3 공개 프로필 `GET /users/{userId}` 🔒
 
-응답 `200`: `userId`, `nickname`, `gender`, `avatar`, `stats` 만 반환 (이메일, 코인 제외). 다른 사용자의 아바타를 그릴 때는 `avatar`의 아이템 ID들을 7.1.1로 한 번에 조회해 `modelUrl`을 얻습니다.
+응답 `200`: `userId`, `nickname`, `gender`, `avatar`, `stats`, `roomThumbnailUrl` 만 반환 (이메일, 코인 제외). `roomThumbnailUrl`(v0.19)은 그 사람의 개인 방 사진(8.5)이고 없으면 `null` 입니다. 다른 사용자의 아바타를 그릴 때는 `avatar`의 아이템 ID들을 7.1.1로 한 번에 조회해 `modelUrl`을 얻습니다.
 
 에러: `USER_NOT_FOUND` (404)
 
@@ -393,7 +393,7 @@ Authorization: Bearer {accessToken}
 
 - 본인 확인을 위해 비밀번호를 받습니다. 불일치 시 `INVALID_CREDENTIALS` (401).
 - **방장인 룸이 하나라도 있으면 탈퇴할 수 없습니다** (`OWNER_MUST_TRANSFER`, 409). 4.13으로 위임하거나 4.6으로 삭제한 뒤 탈퇴합니다.
-- 탈퇴 시 계정 로그인 정보는 삭제하고, 인증·보상 등 활동 기록은 **익명화해 보존**합니다 (`users` 행은 남기되 `email`·`password_hash`·`fcm_token`을 비우고 `nickname`을 `탈퇴한 사용자`로 바꿈, `deleted_at` 기록). 룸 멤버십과 Refresh Token은 삭제합니다.
+- 탈퇴 시 계정 로그인 정보는 삭제하고, 인증·보상 등 활동 기록은 **익명화해 보존**합니다 (`users` 행은 남기되 `email`·`password_hash`·`fcm_token`을 비우고 `nickname`을 `탈퇴한 사용자`로 바꿈, `deleted_at` 기록). 룸 멤버십과 Refresh Token은 삭제합니다. 개인 방(8.4)의 배치와 방 사진도 삭제합니다(v0.19).
 
 응답 `204`
 
@@ -1076,6 +1076,10 @@ Authorization: Bearer {accessToken}
 | GET | `/rooms/{roomId}/decorations` | 배치 목록 | 🔒 공개 룸은 누구나, 비공개 룸은 멤버 |
 | PUT | `/rooms/{roomId}/decorations` | 배치 전체 저장 (덮어쓰기) | 🔒 멤버 |
 | GET | `/rooms/{roomId}/decorations/available` | 멤버들이 보유한 가구 중 배치 가능한 목록 | 🔒 멤버 |
+| GET | `/users/me/decorations` | 내 방(개인 방) 조회 | 🔒 |
+| PUT | `/users/me/decorations` | 내 방 저장 (덮어쓰기) | 🔒 |
+| GET | `/users/me/decorations/available` | 내 방에 놓을 수 있는 가구·배경 | 🔒 |
+| GET | `/users/{userId}/decorations` | 다른 사람 방 보기 (읽기 전용) | 🔒 |
 
 ### 8.1 배치 목록 `GET /rooms/{roomId}/decorations` 🔒
 
@@ -1165,6 +1169,51 @@ Authorization: Bearer {accessToken}
 규칙: `itemId`는 **룸 멤버 중 누군가가 보유한** 가구여야 합니다 (`ITEM_NOT_OWNED_IN_ROOM`, 403). 같은 아이템을 여러 개 배치하려면 보유 수량만큼만 가능합니다. 응답 `200`: 8.1 형식.
 
 > 동시 편집 충돌은 MVP에서 "마지막 저장 우선"으로 처리하고, 응답의 `updatedBy`로 누가 바꿨는지만 보여줍니다.
+
+### 8.4 내 방 조회 `GET /users/me/decorations` 🔒 (v0.19)
+
+사람마다 방이 하나씩 있습니다(개인 방). 그룹 방(8.1~8.3)과 저장이 따로라서, 그룹 방에 놓은 가구를 내 방에도 놓을 수 있습니다.
+
+응답 `200`: 8.1 과 같은 모양이고, `roomId` 대신 방 주인의 `userId` 가 있습니다.
+
+```json
+{
+  "userId": 1,
+  "background": { "itemId": 138, "name": "기본 방", "category": "FLOOR", "code": "room_16x16", "imageUrl": "...", "modelUrl": "...", "thumbnailUrl": null },
+  "placements": [
+    { "placementId": 7, "item": { "itemId": 142, "name": "오크 서랍 책상", "category": "DESK", "code": "desk_oak", "imageUrl": "...", "modelUrl": "...", "thumbnailUrl": "..." },
+      "ownerId": 1, "x": 0.4375, "y": 0.1875, "z": 2, "rotation": 90 }
+  ],
+  "thumbnailUrl": "https://dq-uploads-prod.s3.ap-northeast-2.amazonaws.com/rooms/2026/12/01/uuid_thumb.jpg",
+  "updatedAt": "2026-12-01T03:00:00Z",
+  "updatedBy": { "userId": 1, "nickname": "정원" }
+}
+```
+
+- 한 번도 저장하지 않았으면 빈 방입니다: `background: null`, `placements: []`, `thumbnailUrl: null`, `updatedAt: null`, `updatedBy: null`.
+- `roomId` 는 없습니다. `ownerId` 와 `updatedBy` 는 언제나 방 주인입니다.
+
+### 8.5 내 방 저장 `PUT /users/me/decorations` 🔒 (v0.19)
+
+본문과 값 범위는 8.2 와 같습니다(`backgroundItemId`, `placements`, `thumbnailUrl`. 보내지 않은 항목은 그대로 둡니다). 응답 `200`: 8.4 형식.
+
+- **내가 가진 가구만** 놓을 수 있습니다. 배경도 내가 가진 `WALL`/`FLOOR` 아이템이어야 합니다. 기본 방(`room_16x16`)은 모든 사용자가 가지고 있습니다.
+- **같은 가구는 하나만** 놓을 수 있습니다. 상점에서 같은 아이템을 두 번 살 수 없어 한 사람이 가진 수가 언제나 1이기 때문입니다.
+- 위 두 경우는 `ITEM_NOT_OWNED`(403)이고, `message` 에 가구 이름이 들어 있습니다(예: `"테스트 러그을(를) 보유하고 있지 않습니다."`, `"…은(는) 보유 수(1)를 넘겨 배치할 수 없습니다."`).
+- `thumbnailUrl` 은 8.2 와 같습니다. `POST /uploads` 에 `purpose=ROOM_THUMBNAIL` 그대로 올린 주소를 보냅니다. 다른 방(그룹 방, 남의 개인 방)이 쓰는 사진은 `VALIDATION_ERROR`(400)입니다. 사진이 바뀌면 옛 파일은 서버가 지웁니다.
+- 거절된 저장은 아무것도 바꾸지 않습니다.
+
+에러: `ITEM_NOT_OWNED`(403), `ITEM_NOT_FOUND`(404, 없는 아이템이거나 가구가 아님), `VALIDATION_ERROR`(400, 값 범위 / 배경이 WALL·FLOOR 가 아님 / 받지 않는 사진 주소)
+
+### 8.6 내 방에 놓을 수 있는 것 `GET /users/me/decorations/available` 🔒 (v0.19)
+
+응답 `200`: 8.3 과 같은 모양의 배열 `[{ item, ownerCount, placedCount, owners }]`. 내가 가진 가구와 배경만 나옵니다. `ownerCount` 는 언제나 1, `owners` 는 나 한 명, `placedCount` 는 내 방에 놓인 수(0 또는 1)입니다.
+
+### 8.7 다른 사람 방 보기 `GET /users/{userId}/decorations` 🔒 (v0.19)
+
+로그인한 누구나 볼 수 있습니다(공개 프로필 3.3 과 같은 범위). 읽기 전용이고 응답은 8.4 형식입니다. 저장한 적이 없는 사람은 빈 방으로 옵니다.
+
+에러: `USER_NOT_FOUND`(404, 없는 사용자 또는 탈퇴한 사용자)
 
 ---
 
@@ -1259,6 +1308,8 @@ users ──< room_members >── rooms ──< missions ──< proofs ──<
 | user_items | id, user_id, item_id, acquired_by(SHOP/DEFAULT), acquired_at | uq (user_id, item_id) |
 | coin_transactions | id, user_id, amount, balance_after, reason(MISSION_REWARD/STREAK_BONUS/PURCHASE), ref_id, created_at | |
 | room_decorations | id, room_id, item_id, owner_id, x, y, z, rotation | background는 rooms.background_item_id |
+| user_rooms | user_id(pk), background_item_id, thumbnail_url, updated_at | 개인 방. 저장한 적이 없으면 행 없음 |
+| user_decorations | id, user_id, item_id, x, y, z, rotation | 개인 방 배치 |
 | notifications | id, user_id, type, title, body, ref_type, ref_id, read_at, created_at | 후순위 |
 
 ---
@@ -1318,6 +1369,7 @@ users ──< room_members >── rooms ──< missions ──< proofs ──<
 
 | 버전 | 날짜 | 내용 |
 |---|---|---|
+| v0.19 | 2026-12-01 | 개인 방: `GET`·`PUT /users/me/decorations`, `GET /users/me/decorations/available`, `GET /users/{userId}/decorations` 신설(8.4~8.7). 내가 가진 가구만 종류마다 하나씩(`ITEM_NOT_OWNED` 403). 방 사진은 `ROOM_THUMBNAIL` 그대로. 공개 프로필(3.3)에 `roomThumbnailUrl` 추가. 회원 탈퇴 시 개인 방과 방 사진 삭제. 그룹 방 사진도 개인 방이 쓰는 주소는 거절 |
 | v0.18 | 2026-11-30 | 공개 룸 둘러보기: 꾸미기 조회(8.1)를 공개 룸에 한해 비멤버에게도 허용(기존 403 → 200). 비공개 룸은 그대로 멤버만. 저장(8.2)·배치 가능한 가구(8.3)는 변경 없음 |
 | v0.17 | 2026-11-29 | 룸 대표 사진: 꾸미기 저장(8.2)에 `thumbnailUrl` 추가(생략=유지, null=없음). `POST /uploads`(purpose=ROOM_THUMBNAIL)로 올린 주소만 허용. 사진이 바뀌거나 룸이 삭제되면 옛 파일 삭제. 4.4 상세와 8.1 응답에 `thumbnailUrl` 추가(4.1·4.2 목록에는 원래 있었고 이제 값이 채워짐) |
 | v0.16 | 2026-11-28 | 조회수 집계 방식 변경: 룸 상세(4.4)는 더 이상 `viewCount` 를 올리지 않음. 조회 기록 API `POST /rooms/{roomId}/view`(4.14) 신설, 이 호출로만 +1. 정렬·`isHot` 규칙은 v0.15 와 같음 |

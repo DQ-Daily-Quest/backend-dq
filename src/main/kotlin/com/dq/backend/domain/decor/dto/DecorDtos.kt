@@ -1,6 +1,7 @@
 package com.dq.backend.domain.decor.dto
 
 import com.dq.backend.domain.decor.entity.RoomDecoration
+import com.dq.backend.domain.decor.entity.UserDecoration
 import com.dq.backend.domain.reward.entity.Item
 import com.dq.backend.domain.reward.entity.ItemCategory
 import com.dq.backend.domain.room.dto.UserBrief
@@ -33,6 +34,9 @@ data class PlacementResponse(
 ) {
     companion object {
         fun from(d: RoomDecoration, item: Item) = PlacementResponse(d.id, DecorItemBrief.from(item), d.ownerId, d.x, d.y, d.z, d.rotation)
+
+        /** 개인 방: 가구 주인은 언제나 방 주인 */
+        fun from(d: UserDecoration, item: Item) = PlacementResponse(d.id, DecorItemBrief.from(item), d.userId, d.x, d.y, d.z, d.rotation)
     }
 }
 
@@ -42,6 +46,16 @@ data class DecorationsResponse(
     val background: DecorItemBrief?,
     val placements: List<PlacementResponse>,
     /** 룸 대표 사진(꾸민 방 캡처). 없으면 null */
+    val thumbnailUrl: String?,
+    val updatedAt: Instant?,
+    val updatedBy: UserBrief?,
+)
+
+/** 8.4 개인 방. 그룹 방(8.1)과 같은 모양이고 roomId 대신 방 주인의 userId 가 있다. 저장한 적이 없으면 빈 방 */
+data class UserDecorationsResponse(
+    val userId: Long,
+    val background: DecorItemBrief?,
+    val placements: List<PlacementResponse>,
     val thumbnailUrl: String?,
     val updatedAt: Instant?,
     val updatedBy: UserBrief?,

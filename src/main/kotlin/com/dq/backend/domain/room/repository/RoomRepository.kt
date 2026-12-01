@@ -21,6 +21,7 @@ interface RoomRepository : JpaRepository<Room, Long> {
     fun existsByInviteCode(inviteCode: String): Boolean
     fun existsByOwnerId(ownerId: Long): Boolean
     fun existsByThumbnailUrlAndIdNot(thumbnailUrl: String, id: Long): Boolean
+    fun existsByThumbnailUrl(thumbnailUrl: String): Boolean
 
     /** 참여/정원 검사 시 동시 참여 경합을 막기 위해 행 잠금 */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
