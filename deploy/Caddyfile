@@ -1,5 +1,7 @@
-# DOMAIN 으로 Let's Encrypt 인증서를 자동 발급·갱신하고 app:8080 으로 넘긴다.
-{$DOMAIN} {
+# 각 주소로 Let's Encrypt 인증서를 자동 발급·갱신하고 app:8080 으로 넘긴다.
+# - {$DOMAIN}: 처음부터 쓰던 주소(.env). 이미 설치된 앱이 쓰므로 계속 열어 둔다.
+# - api.playdailyquest.com: 정식 도메인(Route 53 의 A 레코드가 이 서버의 탄력적 IP 를 가리킨다).
+{$DOMAIN}, api.playdailyquest.com {
     encode gzip
     request_body {
         max_size 60MB
