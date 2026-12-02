@@ -1,4 +1,4 @@
-:root { --bg: #fffaf6; --card: #ffffff; --text: #2b2622; --muted: #6f655d; --line: #eadfd6; --accent: #e9795b; }
+:root { color-scheme: light dark; --bg: #fffaf6; --card: #ffffff; --text: #2b2622; --muted: #6f655d; --line: #eadfd6; --accent: #e9795b; }
 @media (prefers-color-scheme: dark) {
   :root { --bg: #1c1917; --card: #262220; --text: #f1ebe6; --muted: #b3a79d; --line: #3a3430; --accent: #fba88f; }
 }

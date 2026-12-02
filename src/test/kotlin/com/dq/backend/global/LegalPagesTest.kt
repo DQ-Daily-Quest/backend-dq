@@ -44,6 +44,8 @@ class LegalPagesTest {
             val html = result.response.contentAsByteArray.toString(Charsets.UTF_8)
             assertTrue(title in html, "$file 에 제목이 없다")
             assertTrue("Cauowo365@gmail.com" in html, "$file 에 문의처가 없다")
+            // 안드로이드 Chrome 의 자동 어둡게 하기가 겹쳐 글자가 사라지지 않게 하는 선언
+            assertTrue("""<meta name="color-scheme" content="light dark">""" in html, "$file 에 color-scheme 선언이 없다")
         }
         mockMvc.get("/legal/legal.css").andExpect { status { isOk() } }
     }
