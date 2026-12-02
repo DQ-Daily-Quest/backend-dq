@@ -96,6 +96,7 @@ Billing → Budgets → 템플릿 "제로 지출 예산" 또는 월 20달러 예
 
 ### 1-6. 도메인
 - 도메인이 있으면 A 레코드를 탄력적 IP 로.
+- 정식 도메인은 `playdailyquest.com` (Route 53, 2026-12-02 등록, 자동 갱신 꺼짐, 만료 2027-12-02). `api.playdailyquest.com` → 이 서버(Caddyfile 에 직접 적혀 있음), `playdailyquest.com`·`www` → GitHub Pages(안내 페이지). 처음 쓰던 `sslip.io` 주소도 `.env` 의 `DOMAIN` 으로 계속 열어 둔다.
 - 없으면 임시로 `sslip.io` 를 쓴다: IP 가 `3.35.1.2` 이면 `DOMAIN=3-35-1-2.sslip.io`. Let's Encrypt 인증서가 정상 발급된다.
 
 ## 2. 서버 초기 설정 (SSH 접속 후 1회)
