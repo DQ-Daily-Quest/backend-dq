@@ -58,7 +58,7 @@ data class MissionResponse(
         fun from(m: Mission, createdBy: UserBrief?, assignee: UserBrief?, myProof: MyProofSummary?, proofCount: Long) = MissionResponse(
             missionId = m.id,
             type = m.type,
-            content = m.content,
+            content = m.displayContent(),
             reward = RewardResponse(RewardType.COIN, amount = m.rewardCoins ?: 0),
             createdBy = createdBy,
             assignee = assignee,

@@ -306,7 +306,7 @@ class ProofService(
             FeedItemResponse(
                 proofId = p.id,
                 user = ProofUser.from(u),
-                mission = FeedMissionBrief(m.id, m.content),
+                mission = FeedMissionBrief(m.id, m.displayContent()),
                 mediaType = p.mediaType,
                 thumbnailUrl = p.thumbnailUrl,
                 status = p.status,

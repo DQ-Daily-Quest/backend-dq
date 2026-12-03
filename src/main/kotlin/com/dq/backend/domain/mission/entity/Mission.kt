@@ -53,11 +53,18 @@ class Mission(
     /** APP 미션의 KST 날짜. MEMBER 는 null. */
     @Column(name = "date")
     val date: LocalDate? = null,
+
+    /** APP 미션의 영어 문구 (템플릿에서 복사, V18). MEMBER 미션은 사람이 쓴 글이라 항상 null */
+    @Column(name = "content_en", length = 100)
+    val contentEn: String? = null,
 ) : BaseTimeEntity() {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     val id: Long = 0
+
+    /** 요청 언어에 맞는 미션 내용 */
+    fun displayContent(): String = com.dq.backend.global.i18n.Lang.pick(content, contentEn)
 
     fun isActive(now: Instant = Instant.now()) = dueAt.isAfter(now)
     fun isApp() = type == MissionType.APP

@@ -49,6 +49,7 @@ class AppMissionCreator(
                 templateId = template.id,
                 rewardCoins = template.rewardCoins,
                 date = today,
+                contentEn = template.contentEn,
             ),
         )
         // 9장: 새 APP 미션 → 룸 전체
