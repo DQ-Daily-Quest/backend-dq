@@ -1,5 +1,6 @@
 package com.dq.backend.domain.auth.service
 
+import com.dq.backend.global.i18n.Lang
 import com.dq.backend.domain.auth.entity.PasswordResetCode
 import com.dq.backend.domain.auth.repository.PasswordResetCodeRepository
 import com.dq.backend.domain.user.entity.User
@@ -74,7 +75,11 @@ class PasswordResetService(
         val hash = hash(user.id, code)
         if (existing != null) existing.renew(hash, now, CODE_TTL_SECONDS)
         else codeRepository.save(PasswordResetCode(user.id, hash, now.plusSeconds(CODE_TTL_SECONDS), now))
-        afterCommit { emailSender.send(email, "[Daily Quest] 비밀번호 재설정 인증 코드", mailBody(user.nickname, code)) }
+        // 요청 언어(Accept-Language) 또는 저장된 앱 언어가 영어면 영어 메일
+        val english = Lang.isEnglish() || user.language == "en"
+        val subject = if (english) "[Daily Quest] Your password reset code" else "[Daily Quest] 비밀번호 재설정 인증 코드"
+        val body = if (english) mailBodyEn(user.nickname, code) else mailBody(user.nickname, code)
+        afterCommit { emailSender.send(email, subject, body) }
     }
 
     /** 코드만 확인한다 (새 비밀번호 입력 화면으로 넘어가기 전). 코드는 소모하지 않고, 틀리면 횟수가 오른다. */
@@ -135,6 +140,21 @@ class PasswordResetService(
         |직접 요청하지 않았다면 이 메일을 무시하셔도 됩니다. 비밀번호는 바뀌지 않습니다.
         |
         |Daily Quest 팀 드림
+    """.trimMargin()
+
+    private fun mailBodyEn(nickname: String, code: String) = """
+        |Hi $nickname,
+        |
+        |Here is your Daily Quest password reset code.
+        |
+        |    $code
+        |
+        |Enter this 6-digit code in the app.
+        |The code expires in 10 minutes.
+        |
+        |If you did not request this, you can ignore this email. Your password will not change.
+        |
+        |The Daily Quest team
     """.trimMargin()
 
     private fun afterCommit(action: () -> Unit) {
