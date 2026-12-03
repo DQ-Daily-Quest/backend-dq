@@ -114,13 +114,17 @@ class MissionService(
             ),
         )
         // 9장: 멤버 미션 → 대상이 지정되면 그 멤버만, 아니면 작성자 제외 룸 전체
-        val creatorName = userRepository.findByIdOrNull(userId)?.nickname ?: "멤버"
+        val creatorName = userRepository.findByIdOrNull(userId)?.nickname
         val recipients = request.assigneeUserId?.let { listOf(it) }
             ?: roomMemberRepository.findAllByIdRoomIdOrderByJoinedAtAsc(roomId).map { it.id.userId }.filter { it != userId }
                 // 작성자를 차단한 멤버에게는 알리지 않는다 (미션 자체는 룸의 것이라 목록에는 보인다)
                 .let { members -> members - blockRepository.findBlockerIdsAmong(userId, members) }
-        val title = if (request.assigneeUserId != null) "${creatorName}님이 미션을 보냈어요" else "${creatorName}님이 새 미션을 만들었어요"
-        notificationService.notify(recipients, NotificationType.NEW_MEMBER_MISSION, title, mission.content,
+        val text = if (request.assigneeUserId != null) {
+            NotificationService.Text("${creatorName ?: "멤버"}님이 미션을 보냈어요", mission.content, "${creatorName ?: "A member"} sent you a mission", mission.content)
+        } else {
+            NotificationService.Text("${creatorName ?: "멤버"}님이 새 미션을 만들었어요", mission.content, "${creatorName ?: "A member"} created a new mission", mission.content)
+        }
+        notificationService.notify(recipients, NotificationType.NEW_MEMBER_MISSION, text,
             NotificationService.Refs(roomId = roomId, missionId = mission.id))
         return toResponses(userId, listOf(mission)).first()
     }

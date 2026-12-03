@@ -4,6 +4,7 @@ import com.dq.backend.domain.user.entity.Avatar
 import com.dq.backend.domain.user.entity.Gender
 import com.dq.backend.domain.user.entity.User
 import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.Pattern
 import jakarta.validation.constraints.NotNull
 import jakarta.validation.constraints.Size
 import java.time.Instant
@@ -45,6 +46,8 @@ data class UserMeResponse(
     val streak: StreakDto,
     val stats: UserStats,
     val createdAt: Instant,
+    /** 서버에 저장된 앱 언어 (ko | en). 푸시·알림 글의 언어 */
+    val language: String,
 ) {
     companion object {
         fun from(user: User, stats: UserStats) = UserMeResponse(
@@ -58,6 +61,7 @@ data class UserMeResponse(
             streak = StreakDto(user.streakCurrent, user.streakLongest),
             stats = stats,
             createdAt = user.createdAt,
+            language = user.language,
         )
     }
 }
@@ -99,6 +103,13 @@ data class FcmTokenRequest(
     @field:NotBlank(message = "token은 필수입니다.")
     @field:Size(max = 512)
     val token: String,
+)
+
+/** PUT /users/me/language (api.md 3.8) */
+data class LanguageRequest(
+    @field:NotBlank(message = "language는 필수입니다. (ko | en)")
+    @field:Pattern(regexp = "ko|en", message = "language는 ko 또는 en 입니다.")
+    val language: String,
 )
 
 /** DELETE /users/me (api.md 3.6). 비밀번호가 있는 계정만 password 필수 */

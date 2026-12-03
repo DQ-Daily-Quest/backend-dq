@@ -53,6 +53,10 @@ class User(
     @Column(name = "fcm_token", length = 512)
     var fcmToken: String? = null
 
+    /** 앱 언어 (ko | en). 푸시·알림 글을 이 언어로 만든다 (V19) */
+    @Column(nullable = false, length = 5)
+    var language: String = "ko"
+
     // 연속 달성 (api.md 7장)
     @Column(name = "streak_current", nullable = false)
     var streakCurrent: Int = 0
