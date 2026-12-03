@@ -193,4 +193,15 @@ class PasswordResetTest {
         confirm(email, code).andExpect { status { isBadRequest() }; jsonPath("$.code") { value("INVALID_RESET_CODE") } }
         login(email, "P@ssw0rd!").andExpect { status { isOk() } }
     }
+
+    @Test
+    fun `영어 요청이면 영어 메일을 보낸다`() {
+        val email = newAccount()
+        mockMvc.post("$base/password-reset/request") { contentType = json; header("Accept-Language", "en"); content = """{"email":"$email"}""" }
+            .andExpect { status { isNoContent() } }
+        val m = mail.sent.last { it.to == email }
+        assertTrue(m.subject.contains("password reset code"))
+        assertTrue(m.text.contains("Enter this 6-digit code"))
+        assertNotNull(mail.codeFor(email))
+    }
 }
