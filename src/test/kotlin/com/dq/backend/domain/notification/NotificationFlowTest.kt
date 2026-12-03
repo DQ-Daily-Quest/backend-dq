@@ -237,4 +237,25 @@ class NotificationFlowTest {
     fun `인증 없이 접근하면 401`() {
         mockMvc.get("/api/v1/notifications").andExpect { status { isUnauthorized() } }
     }
+
+    @Test
+    fun `알림과 푸시는 받는 사람의 언어로 만들어진다`() {
+        val owner = user("lo"); val en = user("le"); val ko = user("lk")
+        val roomId = room(owner.token); join(en.token, roomId); join(ko.token, roomId)
+        fcm(en.token, "dev-en"); fcm(ko.token, "dev-ko")
+        mockMvc.put("/api/v1/users/me/language") { header("Authorization", "Bearer ${en.token}"); contentType = json; content = """{"language":"en"}""" }
+            .andExpect { status { isNoContent() } }
+        mockMvc.put("/api/v1/users/me/language") { header("Authorization", "Bearer ${ko.token}"); contentType = json; content = """{"language":"fr"}""" }
+            .andExpect { status { isBadRequest() } }
+        assertEquals("en", parse(mockMvc.get("/api/v1/users/me") { header("Authorization", "Bearer ${en.token}") }.andReturn().response.contentAsString)["language"].asString())
+        recorder.sent.clear()
+
+        memberMission(owner.token, roomId)
+
+        assertEquals("${owner.nickname} created a new mission", ofType(en.token, "NEW_MEMBER_MISSION").single()["title"].asString())
+        assertEquals("${owner.nickname}님이 새 미션을 만들었어요", ofType(ko.token, "NEW_MEMBER_MISSION").single()["title"].asString())
+        assertEquals(2, recorder.sent.size)
+        assertEquals("${owner.nickname} created a new mission", recorder.sent.single { it.tokens == listOf("dev-en") }.title)
+        assertEquals("${owner.nickname}님이 새 미션을 만들었어요", recorder.sent.single { it.tokens == listOf("dev-ko") }.title)
+    }
 }

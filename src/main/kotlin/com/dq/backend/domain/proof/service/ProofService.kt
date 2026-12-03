@@ -117,8 +117,10 @@ class ProofService(
             else roomMemberRepository.findAllByIdRoomIdOrderByJoinedAtAsc(mission.roomId).map { it.id.userId }.filter { it != userId }
             // 제출자를 차단한 사람에게는 알리지 않는다 (승인 대기 목록에서도 빠진다, api.md 13.2)
             val blockers = blockRepository.findBlockerIdsAmong(userId, approvers)
-            val submitter = userRepository.findByIdOrNull(userId)?.nickname ?: "멤버"
-            notificationService.notify(approvers - blockers, NotificationType.PROOF_SUBMITTED, "${submitter}님의 인증을 확인해 주세요", mission.content,
+            val submitter = userRepository.findByIdOrNull(userId)?.nickname
+            notificationService.notify(approvers - blockers, NotificationType.PROOF_SUBMITTED,
+                NotificationService.Text("${submitter ?: "멤버"}님의 인증을 확인해 주세요", mission.content,
+                    "Please review ${submitter ?: "a member"}'s proof", mission.contentEn ?: mission.content),
                 NotificationService.Refs(roomId = mission.roomId, missionId = mission.id, proofId = proof.id))
         }
         return toResponse(proof, userId)
@@ -243,9 +245,12 @@ class ProofService(
         val refs = NotificationService.Refs(roomId = mission.roomId, missionId = mission.id, proofId = proof.id)
         if (proof.status == ProofStatus.APPROVED) {
             val coins = (reward?.amount ?: 0) + (reward?.streakBonus ?: 0)
-            notificationService.notify(listOf(proof.userId), NotificationType.PROOF_APPROVED, "미션 완료! 보상이 지급됐어요", "${mission.content} · +${coins}코인", refs)
+            notificationService.notify(listOf(proof.userId), NotificationType.PROOF_APPROVED,
+                NotificationService.Text("미션 완료! 보상이 지급됐어요", "${mission.content} · +${coins}코인",
+                    "Mission complete! You earned a reward", "${mission.contentEn ?: mission.content} · +$coins coins"), refs)
         } else {
-            notificationService.notify(listOf(proof.userId), NotificationType.PROOF_REJECTED, "인증이 반려됐어요", mission.content, refs)
+            notificationService.notify(listOf(proof.userId), NotificationType.PROOF_REJECTED,
+                NotificationService.Text("인증이 반려됐어요", mission.content, "Your proof was rejected", mission.contentEn ?: mission.content), refs)
         }
     }
 

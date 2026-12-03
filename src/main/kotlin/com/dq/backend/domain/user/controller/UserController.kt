@@ -2,6 +2,7 @@ package com.dq.backend.domain.user.controller
 
 import com.dq.backend.domain.user.dto.ChangePasswordRequest
 import com.dq.backend.domain.user.dto.FcmTokenRequest
+import com.dq.backend.domain.user.dto.LanguageRequest
 import com.dq.backend.domain.user.dto.UpdateMeRequest
 import com.dq.backend.domain.user.dto.SetGenderRequest
 import com.dq.backend.domain.user.dto.UserMeResponse
@@ -85,6 +86,12 @@ class UserController(private val userService: UserService) {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun updateFcmToken(@CurrentUser userId: Long, @Valid @RequestBody request: FcmTokenRequest) =
         userService.updateFcmToken(userId, request)
+
+    @Operation(summary = "앱 언어 저장 (ko | en). 푸시·알림 글이 이 언어로 만들어진다")
+    @PutMapping("/me/language")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun updateLanguage(@CurrentUser userId: Long, @Valid @RequestBody request: LanguageRequest) =
+        userService.updateLanguage(userId, request.language)
 
     @Operation(summary = "푸시 알림 토큰 해제 (이 계정으로 푸시를 더 받지 않음)")
     @DeleteMapping("/me/fcm-token")

@@ -41,15 +41,28 @@ class NotificationService(
 
     data class Refs(val roomId: Long? = null, val missionId: Long? = null, val proofId: Long? = null)
 
+    /** 알림 글. 받는 사람의 언어(users.language)에 맞춰 한국어 또는 영어를 저장·발송한다. */
+    data class Text(val title: String, val body: String, val titleEn: String, val bodyEn: String) {
+        fun forEnglish(english: Boolean) = if (english) titleEn to bodyEn else title to body
+    }
+
     // ---------- 발송 (도메인 서비스에서 호출) ----------
 
-    /** 수신자들에게 같은 내용의 알림을 저장하고, 커밋 후 푸시를 보낸다. 수신자가 없으면 아무 것도 하지 않는다. */
+    /**
+     * 수신자들에게 알림을 저장하고, 커밋 후 푸시를 보낸다. 수신자가 없으면 아무 것도 하지 않는다.
+     * 글은 받는 사람의 언어로 만든다 (영어 사용자는 [Text.titleEn]·[Text.bodyEn]).
+     */
     @Transactional(propagation = Propagation.MANDATORY)
-    fun notify(recipientIds: Collection<Long>, type: NotificationType, title: String, body: String, refs: Refs = Refs()) {
+    fun notify(recipientIds: Collection<Long>, type: NotificationType, text: Text, refs: Refs = Refs()) {
         val ids = recipientIds.distinct()
         if (ids.isEmpty()) return
+        val english = userRepository.findEnglishUserIds(ids).toSet()
+        val groups = ids.groupBy { it in english }
         notificationRepository.saveAll(
-            ids.map { Notification(userId = it, type = type, title = title, body = body, roomId = refs.roomId, missionId = refs.missionId, proofId = refs.proofId) },
+            ids.map {
+                val (title, body) = text.forEnglish(it in english)
+                Notification(userId = it, type = type, title = title, body = body, roomId = refs.roomId, missionId = refs.missionId, proofId = refs.proofId)
+            },
         )
         val data = buildMap {
             put("type", type.name)
@@ -58,7 +71,12 @@ class NotificationService(
             refs.proofId?.let { put("proofId", it.toString()) }
         }
         // 커밋된 뒤, 요청 스레드가 아닌 푸시 전용 스레드에서 보낸다 (토큰 조회도 그쪽에서 한다).
-        afterCommit { pushExecutor.execute { push(ids, title, body, data) } }
+        afterCommit {
+            groups.forEach { (isEnglish, userIds) ->
+                val (title, body) = text.forEnglish(isEnglish)
+                pushExecutor.execute { push(userIds, title, body, data) }
+            }
+        }
     }
 
     private fun push(userIds: List<Long>, title: String, body: String, data: Map<String, String>) {

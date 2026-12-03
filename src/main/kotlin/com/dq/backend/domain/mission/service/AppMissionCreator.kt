@@ -55,7 +55,8 @@ class AppMissionCreator(
         // 9장: 새 APP 미션 → 룸 전체
         notificationService.notify(
             roomMemberRepository.findAllByIdRoomIdOrderByJoinedAtAsc(roomId).map { it.id.userId },
-            NotificationType.NEW_APP_MISSION, "오늘의 미션이 도착했어요", template.content,
+            NotificationType.NEW_APP_MISSION,
+            NotificationService.Text("오늘의 미션이 도착했어요", template.content, "Today's mission is here", template.contentEn ?: template.content),
             NotificationService.Refs(roomId = roomId, missionId = mission.id),
         )
         return mission

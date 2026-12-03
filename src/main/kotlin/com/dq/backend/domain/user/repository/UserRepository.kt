@@ -24,6 +24,9 @@ interface UserRepository : JpaRepository<User, Long> {
     fun findByIdForUpdate(id: Long): User?
 
     /** 푸시 대상 토큰 (등록된 사용자만) */
+    @Query("select u.id from User u where u.id in :userIds and u.language = 'en'")
+    fun findEnglishUserIds(userIds: Collection<Long>): List<Long>
+
     @Query("select u.fcmToken from User u where u.id in :userIds and u.fcmToken is not null")
     fun findFcmTokens(userIds: Collection<Long>): List<String>
 

@@ -1,6 +1,6 @@
 # Daily Quest API 명세서
 
-> 버전: v0.22 · 작성일: 2026-11-05 · 최종 수정: 2026-12-03 · 담당: 백엔드(임정원)
+> 버전: v0.23 · 작성일: 2026-11-05 · 최종 수정: 2026-12-03 · 담당: 백엔드(임정원)
 >
 > 기획 원본은 Manyfast 프로젝트 "Daily Quest (DQ)"의 기능명세서입니다. 이 문서는 그 결정을 API 계약으로 옮긴 것이며, 기획에서 아직 **미결정**인 수치는 12장에 모아 두고 본문에는 권장 기본값을 적었습니다 (표시: †).
 >
@@ -149,7 +149,7 @@ Authorization: Bearer {accessToken}
 
 - 영어 문구가 없으면 한국어가 그대로 옵니다.
 - 사람이 쓴 글(멤버가 보낸 미션, 닉네임, 룸 이름, 인증 글)은 번역하지 않습니다.
-- 알림 제목·본문, 비밀번호 재설정 메일, 오류 `message` 는 아직 한국어입니다. 오류는 `code` 를 보고 앱이 문구를 정합니다.
+- 알림 제목·본문은 요청 헤더가 아니라 받는 사람이 3.8로 저장한 언어를 따릅니다(v0.23). 비밀번호 재설정 메일과 오류 `message` 는 아직 한국어입니다. 오류는 `code` 를 보고 앱이 문구를 정합니다.
 
 ---
 
@@ -319,6 +319,7 @@ Authorization: Bearer {accessToken}
 | PATCH | `/users/me/password` | 비밀번호 변경 | 🔒 |
 | DELETE | `/users/me` | 회원 탈퇴 | 🔒 |
 | PUT | `/users/me/gender` | 성별(아바타 체형) 확정, 1회만 | 🔒 |
+| PUT | `/users/me/language` | 앱 언어 저장 (푸시·알림 글 언어) | 🔒 |
 
 ### 3.1 내 정보 `GET /users/me` 🔒
 
@@ -346,9 +347,12 @@ Authorization: Bearer {accessToken}
     "roomCount": 2,
     "completedMissionCount": 17
   },
-  "createdAt": "2026-11-05T09:30:00Z"
+  "createdAt": "2026-11-05T09:30:00Z",
+  "language": "ko"
 }
 ```
+
+- `language` (v0.23): 서버에 저장된 앱 언어(`ko` | `en`). 3.8로 바꿉니다. 처음에는 `ko`.
 
 `avatar`의 슬롯은 7개(`hair`, `eyes`, `skin`, `top`, `bottom`, `shoes`, `hat`)이며 각 값은 보유한 아이템(`items.id`)의 ID입니다. 착용 안 함은 `null`. 가입 시 기본 아이템(`isDefault`)이 자동 지급되어 착용됩니다.
 `hasPassword`: 비밀번호가 설정된 계정이면 `true`. 소셜 전용 계정(Google·Kakao로만 가입)은 `false`이므로 비밀번호 변경 메뉴를 숨기고, 탈퇴 시 비밀번호 입력도 생략합니다. `PATCH /users/me` 응답에도 같은 필드가 들어갑니다.
@@ -432,6 +436,18 @@ Authorization: Bearer {accessToken}
 응답 `200`: 3.1과 같은 내 정보 (`gender`와 `avatar`가 채워진 상태)
 
 에러: `GENDER_ALREADY_SET` (409), `VALIDATION_ERROR` (400, 값이 없거나 잘못됨)
+
+### 3.8 앱 언어 저장 `PUT /users/me/language` 🔒 (v0.23)
+
+```json
+{ "language": "en" }
+```
+
+- 값은 `ko` | `en`. 그 밖의 값은 `VALIDATION_ERROR` (400).
+- 푸시와 알림 목록(9장)의 제목·본문은 **알림이 만들어질 때 받는 사람의 이 언어로** 저장·발송됩니다. 다른 사람의 행동으로 생기는 알림이라 요청 헤더(1.8)로는 알 수 없어서 따로 저장합니다.
+- 앱은 로그인 직후와 언어를 바꿀 때 호출합니다. 언어를 바꿔도 이미 받은 알림의 글은 그대로입니다.
+
+응답 `204`
 
 ---
 
@@ -1266,6 +1282,8 @@ Authorization: Bearer {accessToken}
 | 인증 승인 확정 | `PROOF_APPROVED` | 제출자 | "미션 완료! 보상이 지급됐어요" / "{미션 내용} · +{코인}코인" |
 | 인증 거절 확정 | `PROOF_REJECTED` | 제출자 | "인증이 반려됐어요" / 미션 내용 |
 
+**영어 (v0.23)**: 받는 사람의 언어(3.8)가 `en` 이면 제목은 순서대로 "Today's mission is here", "{nickname} created a new mission", "{nickname} sent you a mission", "Please review {nickname}'s proof", "Mission complete! You earned a reward", "Your proof was rejected" 이고, 승인 본문은 "{mission} · +{coins} coins" 입니다. 미션 내용은 오늘의 미션이면 영어 문구, 멤버가 쓴 미션이면 쓴 그대로입니다.
+
 푸시 `data` 에는 `type` 과 이동 대상 ID(`roomId`, `missionId`, `proofId`, 있는 것만)가 문자열로 들어갑니다. 앱은 이 값으로 알림 클릭 시 화면을 엽니다.
 
 ### 9.2 API
@@ -1465,6 +1483,7 @@ users ──< room_members >── rooms ──< missions ──< proofs ──<
 
 | 버전 | 날짜 | 내용 |
 |---|---|---|
+| v0.23 | 2026-12-03 | 앱 언어 저장 `PUT /users/me/language`(3.8), 3.1 응답에 `language`. 푸시·알림 목록 글을 받는 사람의 언어(ko/en)로 만듦. users.language(V19) |
 | v0.22 | 2026-12-03 | 언어(1.8): `Accept-Language: en` 이면 상품 이름(`name`)과 오늘의 미션 내용(`content`)을 영어로 줌. 영어 문구가 없으면 한국어. items.name_en, mission_templates.content_en, missions.content_en(V18) |
 | v0.21 | 2026-12-01 | 신고·차단 13장 신설: `POST /reports`(인증·사용자·룸·미션, 운영자 메일 알림), `PUT`·`DELETE /users/me/blocks/{userId}`, `GET /users/me/blocks`. 신고한 인증과 차단한 사용자의 인증은 피드(6.6)·승인 대기(6.7)·`pendingProofCount` 에서 빠지고 제출 알림도 오지 않음. `CANNOT_REPORT_SELF`·`CANNOT_BLOCK_SELF`, 신고 횟수 제한(1.7), reports·user_blocks(V17). 나를 차단한 멤버에게 미션 지정 불가(`CANNOT_SEND_MISSION` 403), 룸 전체 미션 알림 제외. **회원 탈퇴 시 올린 인증과 파일을 모두 삭제**(3.6), 받은 알림 삭제, 성별 비움. 인증 삭제(6.8) 때 파일도 삭제 |
 | v0.20 | 2026-12-01 | 기본 빈 방 그림: 사진이 없는 방의 `thumbnailUrl`(그룹 방 목록·상세·꾸미기 조회, 개인 방)과 공개 프로필의 `roomThumbnailUrl` 이 `null` 대신 기본 그림 주소(`…/rooms/default/room_empty_v1.png`)로 옴. 기존 방에도 바로 적용. 업로드·삭제 규칙은 그대로이고 기본 주소를 되돌려 보내면 "사진 없음"으로 처리 |

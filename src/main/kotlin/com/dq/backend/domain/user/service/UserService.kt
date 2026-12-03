@@ -207,6 +207,12 @@ class UserService(
         getUser(userId).fcmToken = request.token
     }
 
+    /** 앱 언어 저장 (api.md 3.8) */
+    @Transactional
+    fun updateLanguage(userId: Long, language: String) {
+        getUser(userId).language = language
+    }
+
     /** 푸시 토큰 해제 (api.md 3.4). 이후 알림은 알림함에만 쌓인다. */
     @Transactional
     fun clearFcmToken(userId: Long) {
