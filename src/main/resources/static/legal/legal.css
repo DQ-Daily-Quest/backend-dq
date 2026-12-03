@@ -14,8 +14,16 @@ ul, ol { padding-left: 22px; }
 .meta { color: var(--muted); font-size: 14px; margin: 0 0 24px; }
 .box { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; margin: 16px 0; }
 .scroll { overflow-x: auto; }
-table { border-collapse: collapse; width: 100%; min-width: 520px; font-size: 14.5px; }
+table { border-collapse: collapse; width: 100%; font-size: 14.5px; }
 th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
-th { background: var(--card); white-space: nowrap; }
+th { background: var(--card); }
+td { overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  table, tbody, tr, td { display: block; width: 100%; }
+  tr:first-child { display: none; }
+  tr { border: 1px solid var(--line); border-radius: 12px; background: var(--card); padding: 6px 12px; margin: 0 0 10px; }
+  td { border: 0; padding: 4px 0; }
+  td[data-label]::before { content: attr(data-label); display: block; font-size: 12.5px; color: var(--muted); }
+}
 a { color: var(--accent); }
 nav.links { margin-top: 40px; padding-top: 20px; border-top: 1px solid var(--line); font-size: 14.5px; display: flex; flex-wrap: wrap; gap: 8px 18px; }
