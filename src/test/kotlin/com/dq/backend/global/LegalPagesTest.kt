@@ -1,5 +1,6 @@
 package com.dq.backend.global
 
+import com.dq.backend.global.config.LegalPageConfig
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
@@ -17,11 +18,7 @@ class LegalPagesTest {
 
     @Test
     fun `안내 페이지 주소는 로그인 없이 열리고 정적 파일로 넘어간다`() {
-        mapOf(
-            "/privacy" to "/legal/privacy.html",
-            "/terms" to "/legal/terms.html",
-            "/account-deletion" to "/legal/account-deletion.html",
-        ).forEach { (path, file) ->
+        LegalPageConfig.PAGES.forEach { (path, file) ->
             mockMvc.get(path).andExpect {
                 status { isOk() }
                 forwardedUrl(file)
@@ -35,6 +32,9 @@ class LegalPagesTest {
             "/legal/privacy.html" to "개인정보처리방침",
             "/legal/terms.html" to "이용약관",
             "/legal/account-deletion.html" to "계정 삭제 안내",
+            "/legal/en/privacy.html" to "Privacy Policy",
+            "/legal/en/terms.html" to "Terms of Service",
+            "/legal/en/account-deletion.html" to "Account Deletion Guide",
         ).forEach { (file, title) ->
             val result = mockMvc.get(file).andExpect {
                 status { isOk() }
@@ -48,5 +48,15 @@ class LegalPagesTest {
             assertTrue("""<meta name="color-scheme" content="light dark">""" in html, "$file 에 color-scheme 선언이 없다")
         }
         mockMvc.get("/legal/legal.css").andExpect { status { isOk() } }
+    }
+
+    @Test
+    fun `한국어판과 영어판은 서로 링크한다`() {
+        listOf("privacy", "terms", "account-deletion").forEach { name ->
+            val ko = mockMvc.get("/legal/$name.html").andReturn().response.contentAsByteArray.toString(Charsets.UTF_8)
+            val en = mockMvc.get("/legal/en/$name.html").andReturn().response.contentAsByteArray.toString(Charsets.UTF_8)
+            assertTrue("href=\"/en/$name\"" in ko, "$name 한국어판에 영어 링크가 없다")
+            assertTrue("href=\"/$name\"" in en, "$name 영어판에 한국어 링크가 없다")
+        }
     }
 }
