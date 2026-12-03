@@ -44,6 +44,9 @@ class SecurityConfig(private val jwtAuthenticationFilter: JwtAuthenticationFilte
             "/privacy",
             "/terms",
             "/account-deletion",
+            "/en/privacy",
+            "/en/terms",
+            "/en/account-deletion",
             "/legal/**",
         )
     }

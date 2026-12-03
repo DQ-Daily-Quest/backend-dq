@@ -27,3 +27,4 @@ td { overflow-wrap: anywhere; }
 }
 a { color: var(--accent); }
 nav.links { margin-top: 40px; padding-top: 20px; border-top: 1px solid var(--line); font-size: 14.5px; display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.lang { margin: -4px 0 4px; text-align: right; font-size: 14px; }
