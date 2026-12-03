@@ -280,7 +280,7 @@ class RoomService(
             thumbnailUrl = roomThumbnailService.orDefault(room.thumbnailUrl),
             viewCount = room.viewCount,
             myRole = myRole,
-            todayMission = if (myRole != null) appMissionService.getOrCreateTodayOrNull(room.id)?.let { TodayMissionBrief(it.id, it.content) } else null,
+            todayMission = if (myRole != null) appMissionService.getOrCreateTodayOrNull(room.id)?.let { TodayMissionBrief(it.id, it.displayContent()) } else null,
             createdAt = room.createdAt,
         )
     }

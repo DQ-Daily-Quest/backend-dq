@@ -69,7 +69,7 @@ data class ProofResponse(
 
 data class MissionBrief(val missionId: Long, val type: MissionType, val content: String) {
     companion object {
-        fun from(m: Mission) = MissionBrief(m.id, m.type, m.content)
+        fun from(m: Mission) = MissionBrief(m.id, m.type, m.displayContent())
     }
 }
 

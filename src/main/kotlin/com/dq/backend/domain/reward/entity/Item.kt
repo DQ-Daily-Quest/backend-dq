@@ -63,6 +63,10 @@ class Item(
     /** 상점용 512×512 썸네일. 없으면 클라이언트가 imageUrl 로 대신한다 */
     @Column(name = "thumbnail_url", length = 512)
     val thumbnailUrl: String? = null,
+
+    /** 영어 이름 (V18). 화면에 보여 줄 이름은 [displayName] */
+    @Column(name = "name_en", length = 100)
+    val nameEn: String? = null,
 ) {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -73,4 +77,7 @@ class Item(
 
     /** 이 체형의 사용자가 쓸 수 있는 아이템인지 (공용이면 항상 true) */
     fun usableBy(userGender: Gender?): Boolean = gender == null || gender == userGender
+
+    /** 요청 언어에 맞는 이름 (영어 이름이 없으면 한국어) */
+    fun displayName(): String = com.dq.backend.global.i18n.Lang.pick(name, nameEn)
 }

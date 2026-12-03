@@ -14,6 +14,10 @@ class MissionTemplate(
     @Column(nullable = false, length = 100)
     val content: String,
 
+    /** 영어 문구 (V18) */
+    @Column(name = "content_en", length = 100)
+    val contentEn: String? = null,
+
     @Column(name = "reward_coins", nullable = false)
     val rewardCoins: Int = 50,
 

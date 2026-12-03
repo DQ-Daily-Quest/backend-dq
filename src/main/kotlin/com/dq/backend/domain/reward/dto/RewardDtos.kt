@@ -30,7 +30,7 @@ data class ItemResponse(
 ) {
     companion object {
         fun from(i: Item, owned: Boolean) =
-            ItemResponse(i.id, i.name, i.type, i.category, i.price, i.imageUrl, i.modelUrl, i.isDefault, owned, i.code, i.gender, i.thumbnailUrl)
+            ItemResponse(i.id, i.displayName(), i.type, i.category, i.price, i.imageUrl, i.modelUrl, i.isDefault, owned, i.code, i.gender, i.thumbnailUrl)
     }
 }
 
@@ -54,7 +54,7 @@ data class MyItemResponse(
 ) {
     companion object {
         fun from(i: Item, ui: UserItem, equipped: Boolean) = MyItemResponse(
-            i.id, i.name, i.type, i.category, i.price, i.imageUrl, i.modelUrl, i.isDefault, true, ui.acquiredAt, ui.acquiredBy, equipped,
+            i.id, i.displayName(), i.type, i.category, i.price, i.imageUrl, i.modelUrl, i.isDefault, true, ui.acquiredAt, ui.acquiredBy, equipped,
             i.code, i.gender, i.thumbnailUrl,
         )
     }
