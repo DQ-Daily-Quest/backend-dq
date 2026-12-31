@@ -55,24 +55,7 @@ Android 앱에 인증, 방, 미션, 인증 제출, 보상, 꾸미기, 알림, �
 
 ## 🏗 시스템 아키텍처
 
-```mermaid
-flowchart LR
-    App["📱 Android 앱"] -->|HTTPS| Caddy
-
-    subgraph EC2["AWS EC2 (Docker Compose)"]
-        Caddy["Caddy<br/>HTTPS 인증서"] --> API["Spring Boot API"]
-        API --> PG[("PostgreSQL 16")]
-    end
-
-    API -->|사진·영상| S3[("Amazon S3")]
-    API -->|푸시 알림| FCM["Firebase Cloud Messaging"]
-    API -->|비밀번호 재설정·신고 메일| SMTP["Gmail SMTP"]
-    API -->|토큰 검증| OAuth["Google / Kakao"]
-
-    GH["GitHub Actions"] -->|OIDC 로그인| ECR[("Amazon ECR")]
-    GH -->|SSM 명령으로 갱신| EC2
-    ECR -.이미지 pull.-> API
-```
+<img width="1200" alt="시스템 아키텍처" src="docs/images/architecture.png" />
 
 - `main`에 병합되면 GitHub Actions가 테스트를 돌린 뒤 이미지를 빌드해 ECR에 올리고, SSM으로 EC2의 컨테이너를 갱신합니다.
 - AWS 권한은 OIDC로 받아서 GitHub에 저장된 비밀값이 없습니다.
@@ -110,34 +93,7 @@ com.dq.backend
 
 ## 🗂 ERD
 
-```mermaid
-erDiagram
-    users ||--o{ refresh_tokens : ""
-    users ||--o{ user_auth_providers : "소셜 계정"
-    users ||--o{ password_reset_codes : ""
-    users ||--o{ room_members : ""
-    rooms ||--o{ room_members : ""
-    users ||--o{ rooms : "방장"
-    rooms ||--o{ missions : ""
-    mission_templates ||--o{ missions : ""
-    users ||--o{ missions : "생성 / 지정"
-    missions ||--o{ proofs : ""
-    users ||--o{ proofs : ""
-    proofs ||--o{ proof_votes : ""
-    proofs ||--o{ proof_reactions : ""
-    proofs ||--o{ proof_views : ""
-    users ||--o{ coin_transactions : ""
-    items ||--o{ user_items : ""
-    users ||--o{ user_items : ""
-    rooms ||--o{ room_decorations : ""
-    items ||--o{ room_decorations : ""
-    users ||--|| user_rooms : "개인 방"
-    users ||--o{ user_decorations : ""
-    items ||--o{ user_decorations : ""
-    users ||--o{ notifications : ""
-    users ||--o{ user_blocks : "차단"
-    users ||--o{ reports : "신고"
-```
+<img width="1200" alt="ERD" src="docs/images/erd.png" />
 
 스키마는 Flyway 마이그레이션 [`db/migration`](src/main/resources/db/migration) (V1 ~ V19)으로 관리합니다.
 
