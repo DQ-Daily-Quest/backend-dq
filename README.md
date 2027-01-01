@@ -95,7 +95,7 @@ com.dq.backend
 
 <img width="1200" alt="ERD" src="docs/images/erd.png" />
 
-스키마는 Flyway 마이그레이션 [`db/migration`](src/main/resources/db/migration) (V1 ~ V19)으로 관리합니다.
+PK는 🔑, FK는 🔗, NN은 NOT NULL입니다. 스키마는 Flyway 마이그레이션 [`db/migration`](src/main/resources/db/migration) (V1 ~ V19)으로 관리합니다.
 
 ## 📡 API 엔드포인트
 
